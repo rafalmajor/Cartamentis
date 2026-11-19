@@ -1,5 +1,8 @@
+using System;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using Cartamentis.Application.ViewModels;
@@ -19,6 +22,7 @@ public partial class MindMapView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        KeyDown += MindMapView_KeyDown;
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -155,7 +159,7 @@ public partial class MindMapView : UserControl
         {
             Mouse.Capture(null);
         }
-        
+
         _draggedTopic = null;
         _isDragging = false;
         
@@ -206,9 +210,10 @@ public partial class MindMapView : UserControl
         if (sender is Border border && border.DataContext is TopicViewModel topic)
         {
             // If we're starting a drag from the topic itself, capture it
-            if (_draggedTopic == null)
+            if (_draggedTopic == null && DataContext is MindMapViewModel viewModel)
             {
                 _draggedTopic = topic;
+                _dragStartPoint = e.GetPosition(MindMapCanvas);
                 border.CaptureMouse();
                 e.Handled = true;
             }
@@ -227,14 +232,6 @@ public partial class MindMapView : UserControl
                 distance > SystemParameters.MinimumVerticalDragDistance && !_isDragging)
             {
                 _isDragging = true;
-                
-                if (DataContext is MindMapViewModel viewModel)
-                {
-                    viewModel.DraggedTopic = _draggedTopic;
-                    viewModel.SelectedTopic = _draggedTopic;
-                }
-
-                // Show drag adorner
                 DragAdorner.Visibility = Visibility.Visible;
                 DragAdornerText.Text = _draggedTopic.Content;
                 Canvas.SetLeft(DragAdorner, currentPosition.X - 60);
@@ -243,6 +240,14 @@ public partial class MindMapView : UserControl
                 // Release mouse capture
                 Mouse.Capture(null);
             }
+        }
+        
+        // Handle mouse move for drag adorner positioning
+        if (_isDragging)
+        {
+            var currentPosition = e.GetPosition(MindMapCanvas);
+            Canvas.SetLeft(DragAdorner, currentPosition.X - 60);
+            Canvas.SetTop(DragAdorner, currentPosition.Y - 20);
         }
     }
 
@@ -281,6 +286,55 @@ public partial class MindMapView : UserControl
             {
                 viewModel.SelectedTopic = null;
             }
+        }
+    }
+
+    private void Topic_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2 && sender is Border border && border.DataContext is TopicViewModel topic)
+        {
+            if (DataContext is MindMapViewModel viewModel)
+            {
+                viewModel.StartEditingTopic(topic);
+            }
+            e.Handled = true;
+        }
+    }
+
+    private void TextBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MindMapViewModel viewModel)
+        {
+            viewModel.CommitTopicEdit();
+        }
+    }
+
+    private void TextBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            if (DataContext is MindMapViewModel viewModel)
+            {
+                viewModel.CommitTopicEdit();
+            }
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            if (DataContext is MindMapViewModel viewModel)
+            {
+                viewModel.CancelTopicEdit();
+            }
+            e.Handled = true;
+        }
+    }
+
+    private void MindMapView_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F2 && DataContext is MindMapViewModel viewModel && viewModel.SelectedTopic != null)
+        {
+            viewModel.StartEditingTopic(viewModel.SelectedTopic);
+            e.Handled = true;
         }
     }
 }

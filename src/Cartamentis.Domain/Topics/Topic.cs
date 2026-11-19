@@ -19,7 +19,7 @@ public class Topic
     public TopicId Id { get; }
 
     /// <summary>
-    /// Gets or sets the content (text) of this topic.
+    /// Gets the content (text) of this topic.
     /// </summary>
     public string Content
     {
@@ -30,9 +30,22 @@ public class Topic
             {
                 throw new ArgumentException("Topic content cannot be null or whitespace.", nameof(value));
             }
-
             _content = value;
         }
+    }
+
+    /// <summary>
+    /// Updates the content of the topic.
+    /// </summary>
+    /// <param name="newContent">The new content for the topic.</param>
+    internal void UpdateContent(string newContent)
+    {
+        if (string.IsNullOrWhiteSpace(newContent))
+        {
+            throw new ArgumentException("Topic content cannot be null or whitespace.", nameof(newContent));
+        }
+
+        _content = newContent;
     }
 
     /// <summary>

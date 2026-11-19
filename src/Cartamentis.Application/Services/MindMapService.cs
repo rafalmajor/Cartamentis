@@ -1,3 +1,4 @@
+using Cartamentis.Application.Commands;
 using Cartamentis.Domain.MindMaps;
 using Cartamentis.Domain.Topics;
 
@@ -25,6 +26,45 @@ public class MindMapService
     {
         CurrentMindMap = mindMap ?? throw new ArgumentNullException(nameof(mindMap));
         _layoutService = layoutService ?? throw new ArgumentNullException(nameof(layoutService));
+    }
+
+    /// <summary>
+    /// Executes the specified command.
+    /// </summary>
+    /// <param name="command">The command to execute.</param>
+    public void ExecuteCommand(IApplicationCommand command)
+    {
+        switch (command)
+        {
+            case UpdateTopicContentCommand updateTopic:
+                ExecuteUpdateTopicContent(updateTopic);
+                break;
+            case MoveChildToCommand moveChild:
+                ExecuteMoveChildTo(moveChild);
+                break;
+            default:
+                throw new NotSupportedException("The command type is not supported.");
+        }
+    }
+
+    private void ExecuteUpdateTopicContent(UpdateTopicContentCommand command)
+    {
+        var topic = FindTopic(command.TopicId);
+        if (topic != null)
+        {
+            topic.Rename(command.NewContent);
+        }
+    }
+
+    private void ExecuteMoveChildTo(MoveChildToCommand command)
+    {
+        var child = FindTopic(command.ChildId);
+        var newParent = FindTopic(command.NewParentId);
+
+        if (child != null && newParent != null)
+        {
+            MoveSubtree(child.Id, newParent.Id);
+        }
     }
 
     /// <summary>

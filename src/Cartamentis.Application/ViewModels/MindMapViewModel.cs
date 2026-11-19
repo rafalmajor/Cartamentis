@@ -17,6 +17,17 @@ public class MindMapViewModel : ObservableObject
     private TopicViewModel _root = null!;
     private TopicViewModel? _selectedTopic;
     private TopicViewModel? _draggedTopic;
+    private TopicViewModel? _editingTopic;
+    private string? _editingTopicContent;
+
+    /// <summary>
+    /// Starts dragging a topic.
+    /// </summary>
+    public TopicViewModel? DraggedTopic
+    {
+        get => _draggedTopic;
+        set => SetField(ref _draggedTopic, value);
+    }
     private double _canvasWidth = 800;
     private double _canvasHeight = 600;
 
@@ -56,14 +67,6 @@ public class MindMapViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Gets or sets the currently dragged topic (for drag and drop).
-    /// </summary>
-    public TopicViewModel? DraggedTopic
-    {
-        get => _draggedTopic;
-        set => SetField(ref _draggedTopic, value);
-    }
 
     /// <summary>
     /// Gets all topics in the mind map (flattened list).
@@ -210,7 +213,7 @@ public class MindMapViewModel : ObservableObject
         );
 
         EditTopicCommand = new RelayCommand<TopicViewModel>(
-            execute: EditTopicName,
+            execute: StartEditingTopic,
             canExecute: _ => true
         );
 
@@ -218,6 +221,102 @@ public class MindMapViewModel : ObservableObject
             execute: ExtractSubtree,
             canExecute: _ => true
         );
+    }
+
+    // ==================== Editing ====================
+
+    /// <summary>
+    /// Gets or sets the topic currently being edited.
+    /// </summary>
+    public TopicViewModel? EditingTopic
+    {
+        get => _editingTopic;
+        set => SetField(ref _editingTopic, value);
+    }
+
+    /// <summary>
+    /// Gets or sets the content of the topic currently being edited.
+    /// </summary>
+    public string? EditingTopicContent
+    {
+        get => _editingTopicContent;
+        set => SetField(ref _editingTopicContent, value);
+    }
+
+    /// <summary>
+    /// Starts editing the specified topic.
+    /// </summary>
+    /// <param name="topic">The topic to edit.</param>
+    public void StartEditingTopic(TopicViewModel topic)
+    {
+        EditingTopic = topic;
+        EditingTopicContent = topic.Content;
+    }
+
+    /// <summary>
+    /// Commits the changes to the topic being edited.
+    /// </summary>
+    public void CommitTopicEdit()
+    {
+        if (EditingTopic != null && EditingTopicContent != null)
+        {
+            var command = new UpdateTopicContentCommand(
+                new TopicId(EditingTopic.Id),
+                EditingTopicContent
+            );
+            _mindMapService.ExecuteCommand(command);
+            EditingTopic.Content = EditingTopicContent;
+        }
+        EditingTopic = null;
+        EditingTopicContent = null;
+    }
+
+    /// <summary>
+    /// Cancels the topic editing.
+    /// </summary>
+    public void CancelTopicEdit()
+    {
+        EditingTopic = null;
+        EditingTopicContent = null;
+    }
+
+    /// <summary>
+    /// Completes the drag operation by moving the dragged topic to the target topic.
+    /// </summary>
+    /// <param name="target">The target topic.</param>
+    public void CompleteDrag(TopicViewModel target)
+    {
+        if (DraggedTopic == null) return;
+
+        var draggedDomain = FindDomainTopic(DraggedTopic.Id);
+        var targetDomain = FindDomainTopic(target.Id);
+
+        if (draggedDomain == null || targetDomain == null) return;
+
+        var command = new MoveChildToCommand(
+            draggedDomain.Id,
+            targetDomain.Id
+        );
+        _mindMapService.ExecuteCommand(command);
+        _mindMapService.ExecuteCommand(command);
+
+        // Update the view model
+        var draggedParent = FindViewModelByTopicId(draggedDomain.Parent!.Id);
+        if (draggedParent != null)
+        {
+            draggedParent.RemoveChild(DraggedTopic);
+        }
+        target.AddChild(DraggedTopic);
+        DraggedTopic = null;
+        CalculateLayout(CanvasWidth, CanvasHeight);
+    }
+
+    /// <summary>
+    /// Cancels the drag operation.
+    /// </summary>
+    public void CancelDrag()
+    {
+        DraggedTopic = null;
     }
 
     /// <summary>
@@ -249,60 +348,6 @@ public class MindMapViewModel : ObservableObject
         DraggedTopic = topic;
     }
 
-    /// <summary>
-    /// Completes the drag operation.
-    /// </summary>
-    /// <param name="target">The target topic for the drop.</param>
-    public void CompleteDrag(TopicViewModel target)
-    {
-        if (DraggedTopic == null || target == null) return;
-        if (DraggedTopic == target) return;
-
-        var draggedDomain = FindDomainTopic(DraggedTopic.Id);
-        var targetDomain = FindDomainTopic(target.Id);
-
-        if (draggedDomain == null || targetDomain == null) return;
-
-        // Check if this would create a cycle
-        if (targetDomain.IsDescendantOf(draggedDomain))
-        {
-            // Cannot move parent under its own descendant
-            DraggedTopic = null;
-            return;
-        }
-
-        _mindMapService.MoveSubtree(draggedDomain.Id, targetDomain.Id);
-        RebuildViewModel();
-        SelectedTopic = FindViewModelByTopicId(draggedDomain.Id);
-        DraggedTopic = null;
-    }
-
-    /// <summary>
-    /// Cancels the drag operation.
-    /// </summary>
-    public void CancelDrag()
-    {
-        DraggedTopic = null;
-    }
-
-    /// <summary>
-    /// Checks if a drop is allowed on the target topic.
-    /// </summary>
-    /// <param name="target">The target topic.</param>
-    /// <returns>True if the drop is allowed; otherwise, false.</returns>
-    public bool CanDrop(TopicViewModel target)
-    {
-        if (DraggedTopic == null || target == null) return false;
-        if (DraggedTopic == target) return false;
-
-        var draggedDomain = FindDomainTopic(DraggedTopic.Id);
-        var targetDomain = FindDomainTopic(target.Id);
-
-        if (draggedDomain == null || targetDomain == null) return false;
-
-        // Check if this would create a cycle
-        return !targetDomain.IsDescendantOf(draggedDomain);
-    }
 
     // ==================== Operation Methods ====================
 
@@ -432,6 +477,25 @@ public class MindMapViewModel : ObservableObject
 
         RebuildViewModel();
         SelectedTopic = FindViewModelByTopicId(clonedTopic.Id);
+    }
+
+    /// <summary>
+    /// <summary>
+    /// Determines whether the dragged topic can be dropped on the target topic.
+    /// </summary>
+    /// <param name="target">The target topic.</param>
+    /// <returns>True if the drop is allowed; otherwise, false.</returns>
+    public bool CanDrop(TopicViewModel target)
+    {
+        if (DraggedTopic == null) return false;
+
+        var draggedDomain = FindDomainTopic(DraggedTopic.Id);
+        var targetDomain = FindDomainTopic(target.Id);
+
+        if (draggedDomain == null || targetDomain == null) return false;
+
+        // Check if this would create a cycle
+        return !targetDomain.IsDescendantOf(draggedDomain);
     }
 
     /// <summary>

@@ -4,9 +4,11 @@
              xmlns:local="clr-namespace:Cartamentis.Wpf.Views"
              xmlns:viewModels="clr-namespace:Cartamentis.Application.ViewModels;assembly=Cartamentis.Application"
              xmlns:converters="clr-namespace:Cartamentis.Wpf.Converters"
+             xmlns:views="clr-namespace:Cartamentis.Wpf.Views"
              xmlns:i="http://schemas.microsoft.com/xaml/behaviors">
     <UserControl.Resources>
         <converters:AddOffsetConverter x:Key="AddOffsetConverter" />
+        <converters:EditingToVisibilityConverter x:Key="EditingToVisibilityConverter" />
         
         <!-- Brush resources -->
         <SolidColorBrush x:Key="SelectedBorderBrush" Color="#FF0066CC" />
@@ -117,13 +119,27 @@
                                 MouseRightButtonDown="Topic_MouseRightButtonDown"
                                 PreviewMouseMove="Topic_PreviewMouseMove"
                                 MouseMove="Topic_MouseMove"
+                                MouseDown="Topic_MouseDown"
                                 AllowDrop="False">
-                            <TextBlock Text="{Binding Content}"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"
-                                       FontSize="12" 
-                                       FontWeight="{Binding IsRoot, Converter={StaticResource BooleanToFontWeightConverter}}" />
+                            <Grid>
+                                <TextBlock
+                                    Text="{Binding Content}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    TextTrimming="CharacterEllipsis"
+                                    FontSize="12"
+                                    FontWeight="{Binding IsRoot, Converter={StaticResource BooleanToFontWeightConverter}}"
+                                    Visibility="{Binding DataContext.EditingTopic, RelativeSource={RelativeSource AncestorType=local:MindMapView}, Converter={StaticResource EditingToVisibilityConverter}, ConverterParameter=TextBlock}" />
+                                <TextBox
+                                    Text="{Binding DataContext.EditingTopicContent, RelativeSource={RelativeSource AncestorType=local:MindMapView}, UpdateSourceTrigger=PropertyChanged}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    FontWeight="{Binding IsRoot, Converter={StaticResource BooleanToFontWeightConverter}}"
+                                    Visibility="{Binding DataContext.EditingTopic, RelativeSource={RelativeSource AncestorType=local:MindMapView}, Converter={StaticResource EditingToVisibilityConverter}, ConverterParameter=TextBox}"
+                                    LostFocus="TextBox_LostFocus"
+                                    KeyDown="TextBox_KeyDown" />
+                            </Grid>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>

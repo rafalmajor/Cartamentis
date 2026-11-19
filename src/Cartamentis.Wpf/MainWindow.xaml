@@ -20,7 +20,7 @@
         <!-- Add Sibling (Ctrl+Shift+Enter) -->
         <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.AddSiblingCommand}" 
                     Key="Enter" 
-                    Modifiers="Control,Shift" />
+                    Modifiers="Control+Shift" />
         <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.AddSiblingCommand}" 
                     Key="Insert" 
                     Modifiers="Shift" />
