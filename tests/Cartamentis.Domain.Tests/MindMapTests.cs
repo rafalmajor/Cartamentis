@@ -761,4 +761,128 @@ public sealed class MindMapTests
 
         Assert.Equal(5, mindMap.Root.Children.Count());
     }
+
+    // ===== Map title (Phase 1, step 1) =====
+
+    [Fact]
+    public void Create_WithTitleAndRootContent_SetsTitleAndRoot()
+    {
+        var mindMap = MindMap.Create("My Map", "Central Topic");
+
+        Assert.Equal("My Map", mindMap.Title);
+        Assert.Equal("Central Topic", mindMap.Root.Content);
+    }
+
+    [Fact]
+    public void Create_WithOnlyRootContent_UsesRootContentAsTitle()
+    {
+        var mindMap = MindMap.Create("Cartamentis");
+
+        Assert.Equal("Cartamentis", mindMap.Title);
+    }
+
+    [Fact]
+    public void Create_WithEmptyTitle_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => MindMap.Create("", "Root"));
+        Assert.Throws<ArgumentException>(() => MindMap.Create("   ", "Root"));
+        Assert.Throws<ArgumentNullException>(() => MindMap.Create(null!, "Root"));
+    }
+
+    [Fact]
+    public void Create_WithTooLongTitle_ThrowsArgumentException()
+    {
+        var tooLong = new string('x', MindMap.MaxTitleLength + 1);
+
+        Assert.Throws<ArgumentException>(() => MindMap.Create(tooLong, "Root"));
+    }
+
+    [Fact]
+    public void Rename_WithValidTitle_ChangesTitle()
+    {
+        var mindMap = MindMap.Create("Old Title", "Root");
+
+        mindMap.Rename("New Title");
+
+        Assert.Equal("New Title", mindMap.Title);
+    }
+
+    [Fact]
+    public void Rename_WithNullOrWhitespace_Throws()
+    {
+        var mindMap = MindMap.Create("Title", "Root");
+
+        Assert.Throws<ArgumentNullException>(() => mindMap.Rename(null!));
+        Assert.Throws<ArgumentException>(() => mindMap.Rename(""));
+        Assert.Throws<ArgumentException>(() => mindMap.Rename("   "));
+    }
+
+    [Fact]
+    public void Rename_WithTooLongTitle_ThrowsArgumentException()
+    {
+        var mindMap = MindMap.Create("Title", "Root");
+        var tooLong = new string('x', MindMap.MaxTitleLength + 1);
+
+        Assert.Throws<ArgumentException>(() => mindMap.Rename(tooLong));
+    }
+
+    [Fact]
+    public void Rename_WithMaxLengthTitle_Succeeds()
+    {
+        var mindMap = MindMap.Create("Title", "Root");
+        var maxLength = new string('x', MindMap.MaxTitleLength);
+
+        mindMap.Rename(maxLength);
+
+        Assert.Equal(maxLength, mindMap.Title);
+    }
+
+    // ===== Restore from persistence (Phase 1, step 2) =====
+
+    [Fact]
+    public void Restore_WithIdTitleAndRoot_PreservesIdAndTitle()
+    {
+        var id = MindMapId.New();
+        var tempMap = MindMap.Create("Temp", "Root");
+        var root = new Topic(TopicId.NewUnique(), "Restored Root", tempMap);
+
+        var restored = MindMap.Restore(id, "Restored Title", root);
+
+        Assert.Equal(id, restored.Id);
+        Assert.Equal("Restored Title", restored.Title);
+        Assert.Same(root, restored.Root);
+        Assert.Same(restored, root.MindMap);
+    }
+
+    [Fact]
+    public void Restore_WithNullRoot_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => MindMap.Restore(MindMapId.New(), "Title", null!));
+    }
+
+    [Fact]
+    public void Restore_WithInvalidTitle_Throws()
+    {
+        var tempMap = MindMap.Create("Temp", "Root");
+        var root = new Topic(TopicId.NewUnique(), "Root", tempMap);
+
+        Assert.Throws<ArgumentException>(() => MindMap.Restore(MindMapId.New(), "  ", root));
+    }
+
+    [Fact]
+    public void Restore_ReassignsMindMapReferenceForWholeTree()
+    {
+        var tempMap = MindMap.Create("Temp", "Root");
+        var root = new Topic(TopicId.NewUnique(), "Root", tempMap);
+        var child = new Topic(TopicId.NewUnique(), "Child", tempMap);
+        var grandChild = new Topic(TopicId.NewUnique(), "GrandChild", tempMap);
+        root.AddChild(child);
+        child.AddChild(grandChild);
+
+        var restored = MindMap.Restore(MindMapId.New(), "Title", root);
+
+        Assert.Same(restored, root.MindMap);
+        Assert.Same(restored, child.MindMap);
+        Assert.Same(restored, grandChild.MindMap);
+    }
 }

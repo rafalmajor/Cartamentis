@@ -159,8 +159,8 @@ public class MindMapViewModelTests
         var viewModel = new MindMapViewModel(mindMap, _layoutService);
 
         // Assert
-        Assert.Equal(1, viewModel.AllTopics.Count());
-        Assert.Equal(0, viewModel.Connections.Count());
+        Assert.Single(viewModel.AllTopics);
+        Assert.Empty(viewModel.Connections);
         Assert.Equal("Single Topic", viewModel.Root.Content);
         Assert.Empty(viewModel.Root.Children);
     }
@@ -189,5 +189,264 @@ public class MindMapViewModelTests
         Assert.Equal("Level2", viewModel.Root.Children[0].Children[0].Content);
         Assert.Single(viewModel.Root.Children[0].Children[0].Children);
         Assert.Equal("Level3", viewModel.Root.Children[0].Children[0].Children[0].Content);
+    }
+
+    // ===== Map title (Phase 1, step 1) =====
+
+    [Fact]
+    public void Title_ReturnsDomainMindMapTitle()
+    {
+        var mindMap = MindMap.Create("Project Plan", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        Assert.Equal("Project Plan", viewModel.Title);
+    }
+
+    [Fact]
+    public void RenameMap_WithValidTitle_UpdatesDomainAndViewModel()
+    {
+        var mindMap = MindMap.Create("Old", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        var result = viewModel.RenameMap("New Title");
+
+        Assert.True(result);
+        Assert.Equal("New Title", mindMap.Title);
+        Assert.Equal("New Title", viewModel.Title);
+    }
+
+    [Fact]
+    public void RenameMap_WithValidTitle_RaisesPropertyChangedForTitle()
+    {
+        var mindMap = MindMap.Create("Old", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        var raised = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        viewModel.RenameMap("New Title");
+
+        Assert.Contains(nameof(MindMapViewModel.Title), raised);
+    }
+
+    [Fact]
+    public void RenameMap_WithInvalidTitle_KeepsOldTitle()
+    {
+        var mindMap = MindMap.Create("Old", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        var tooLong = new string('x', MindMap.MaxTitleLength + 1);
+
+        Assert.False(viewModel.RenameMap(null));
+        Assert.False(viewModel.RenameMap(""));
+        Assert.False(viewModel.RenameMap("   "));
+        Assert.False(viewModel.RenameMap(tooLong));
+
+        Assert.Equal("Old", mindMap.Title);
+        Assert.Equal("Old", viewModel.Title);
+    }
+
+    [Fact]
+    public void RenameMap_WithSameTitle_ReturnsFalse()
+    {
+        var mindMap = MindMap.Create("Same", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        Assert.False(viewModel.RenameMap("Same"));
+    }
+
+    [Fact]
+    public void Title_Setter_WithValidTitle_RenamesMap()
+    {
+        var mindMap = MindMap.Create("Old", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        viewModel.Title = "Via Setter";
+
+        Assert.Equal("Via Setter", mindMap.Title);
+    }
+
+    [Fact]
+    public void Title_Setter_WithInvalidTitle_KeepsOldTitle()
+    {
+        var mindMap = MindMap.Create("Old", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        viewModel.Title = "   ";
+
+        Assert.Equal("Old", mindMap.Title);
+    }
+
+    [Fact]
+    public void RenameMapCommand_WithEditingTitle_RenamesMap()
+    {
+        var mindMap = MindMap.Create("Old", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.EditingTitle = "From Command";
+
+        viewModel.RenameMapCommand.Execute(null);
+
+        Assert.Equal("From Command", mindMap.Title);
+    }
+
+    // ==================== Node management commands (Phase 1, step 5) ====================
+
+    [Fact]
+    public void AddChildCommand_AddsChildToSelectedTopicAndSelectsIt()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        viewModel.AddChildCommand.Execute(null);
+
+        Assert.Single(viewModel.Root.Children);
+        Assert.Same(viewModel.Root.Children[0], viewModel.SelectedTopic);
+        Assert.Single(mindMap.Root.Children);
+    }
+
+    [Fact]
+    public void AddSiblingCommand_WhenRootSelected_IsDisabled()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        Assert.True(viewModel.SelectedTopic!.IsRoot);
+        Assert.False(viewModel.AddSiblingCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void AddSiblingCommand_AddsSiblingNextToSelectedTopic()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // selects the new child
+
+        viewModel.AddSiblingCommand.Execute(null);
+
+        Assert.Equal(2, viewModel.Root.Children.Count);
+        Assert.Same(viewModel.Root.Children[1], viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void RemoveLeafCommand_RemovesSelectedLeafAndClearsSelection()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // child is selected and is a leaf
+
+        viewModel.RemoveLeafCommand.Execute(null);
+
+        Assert.Empty(viewModel.Root.Children);
+        Assert.Empty(mindMap.Root.Children);
+        Assert.Null(viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void RemoveLeafCommand_WhenSelectedHasChildren_IsDisabled()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // select child
+        viewModel.AddChildCommand.Execute(null); // add grandchild under child
+        viewModel.SelectedTopic = viewModel.Root.Children[0]; // select the child (has children)
+
+        Assert.False(viewModel.RemoveLeafCommand.CanExecute(null));
+        Assert.True(viewModel.RemoveSubtreeCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void RemoveSubtreeCommand_RemovesSelectedTopicWithDescendants()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // child selected
+        viewModel.AddChildCommand.Execute(null); // grandchild under child
+        viewModel.SelectedTopic = viewModel.Root.Children[0];
+
+        viewModel.RemoveSubtreeCommand.Execute(null);
+
+        Assert.Empty(viewModel.Root.Children);
+        Assert.Empty(mindMap.Root.Children);
+    }
+
+    [Fact]
+    public void RemoveCommands_WhenRootSelected_AreDisabled()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        Assert.False(viewModel.RemoveLeafCommand.CanExecute(null));
+        Assert.False(viewModel.RemoveSubtreeCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void DemoteCommand_MovesSelectedTopicUnderPreviousSibling()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // child A selected
+        viewModel.AddSiblingCommand.Execute(null); // child B selected (A is previous sibling)
+
+        viewModel.DemoteCommand.Execute(null);
+
+        var childA = viewModel.Root.Children.Single(c => c.Content == "New Topic");
+        Assert.Single(viewModel.Root.Children);
+        Assert.Single(childA.Children);
+    }
+
+    [Fact]
+    public void PromoteCommand_MovesSelectedTopicOneLevelUp()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // child A
+        viewModel.AddChildCommand.Execute(null); // grandchild under A, selected
+        var grandchild = viewModel.SelectedTopic!;
+
+        viewModel.PromoteCommand.Execute(null);
+
+        Assert.Equal(2, viewModel.Root.Children.Count);
+        Assert.Contains(viewModel.Root.Children, c => c.Id == grandchild.Id);
+    }
+
+    [Fact]
+    public void CloneSubtreeCommand_DuplicatesSelectedSubtreeWithNewIds()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // child with... selected
+        viewModel.AddChildCommand.Execute(null); // grandchild
+        viewModel.SelectedTopic = viewModel.Root.Children[0]; // select child (has grandchild)
+        var originalChildId = viewModel.SelectedTopic.Id;
+
+        viewModel.CloneSubtreeCommand.Execute(null);
+
+        Assert.Equal(2, viewModel.Root.Children.Count);
+        var clone = viewModel.Root.Children.First(c => c.Id != originalChildId);
+        Assert.Single(clone.Children);
+        Assert.NotEqual(originalChildId, clone.Id);
+    }
+
+    [Fact]
+    public void SelectRootCommand_SelectsRootTopic()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null);
+        Assert.NotSame(viewModel.Root, viewModel.SelectedTopic);
+
+        viewModel.SelectRootCommand.Execute(null);
+
+        Assert.Same(viewModel.Root, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void EditTopicCommand_StartsEditingSelectedTopic()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        viewModel.EditTopicCommand.Execute(viewModel.Root);
+
+        Assert.Same(viewModel.Root, viewModel.EditingTopic);
+        Assert.Equal(viewModel.Root.Content, viewModel.EditingTopicContent);
     }
 }

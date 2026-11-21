@@ -168,6 +168,19 @@ public class Topic
     }
 
     /// <summary>
+    /// Reassigns this topic and all its descendants to the specified mind map.
+    /// Used when a persisted tree is restored into a (new) mind map instance.
+    /// </summary>
+    internal void AttachToMindMap(MindMap mindMap)
+    {
+        MindMap = mindMap;
+        foreach (var child in _children)
+        {
+            child.AttachToMindMap(mindMap);
+        }
+    }
+
+    /// <summary>
     /// Removes a child topic from this topic.
     /// </summary>
     /// <param name="child">The child topic to remove.</param>

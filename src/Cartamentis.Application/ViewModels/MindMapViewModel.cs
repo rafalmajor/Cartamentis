@@ -101,6 +101,27 @@ public class MindMapViewModel : ObservableObject
     /// </summary>
     public MindMapService MindMapService => _mindMapService;
 
+    private string? _editingTitle;
+
+    /// <summary>
+    /// Gets or sets the title of the mind map. Setting an invalid title (empty, whitespace,
+    /// or longer than <see cref="MindMap.MaxTitleLength"/>) is ignored and the old title is kept.
+    /// </summary>
+    public string Title
+    {
+        get => _mindMapService.CurrentMindMap.Title;
+        set => RenameMap(value);
+    }
+
+    /// <summary>
+    /// Gets or sets the title being edited in the UI before it is committed.
+    /// </summary>
+    public string? EditingTitle
+    {
+        get => _editingTitle;
+        set => SetField(ref _editingTitle, value);
+    }
+
     // ==================== Commands ====================
 
     /// <summary>
@@ -115,6 +136,7 @@ public class MindMapViewModel : ObservableObject
     public RelayCommand CloneSubtreeCommand { get; private set; } = null!;
     public RelayCommand NewMindMapCommand { get; private set; } = null!;
     public RelayCommand SelectRootCommand { get; private set; } = null!;
+    public RelayCommand RenameMapCommand { get; private set; } = null!;
 
     /// <summary>
     /// Commands with parameters
@@ -201,6 +223,11 @@ public class MindMapViewModel : ObservableObject
             execute: () => SelectedTopic = Root
         );
 
+        RenameMapCommand = new RelayCommand(
+            execute: () => RenameMap(EditingTitle ?? Title),
+            canExecute: () => true
+        );
+
         // Commands with parameters
         SelectTopicCommand = new RelayCommand<TopicViewModel>(
             execute: SelectTopic,
@@ -221,6 +248,32 @@ public class MindMapViewModel : ObservableObject
             execute: ExtractSubtree,
             canExecute: _ => true
         );
+    }
+
+    // ==================== Map Title ====================
+
+    /// <summary>
+    /// Renames the mind map. Invalid titles (null, empty, whitespace, or longer than
+    /// <see cref="MindMap.MaxTitleLength"/>) are rejected and the current title is kept.
+    /// </summary>
+    /// <param name="newTitle">The new title.</param>
+    /// <returns>True if the title was changed; otherwise, false.</returns>
+    public bool RenameMap(string? newTitle)
+    {
+        if (string.IsNullOrWhiteSpace(newTitle) || newTitle.Length > MindMap.MaxTitleLength)
+        {
+            return false;
+        }
+
+        var trimmed = newTitle.Trim();
+        if (trimmed == Title)
+        {
+            return false;
+        }
+
+        _mindMapService.CurrentMindMap.Rename(trimmed);
+        OnPropertyChanged(nameof(Title));
+        return true;
     }
 
     // ==================== Editing ====================

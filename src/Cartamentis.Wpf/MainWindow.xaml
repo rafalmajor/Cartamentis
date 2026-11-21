@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Cartamentis.Wpf.Views"
         xmlns:viewModels="clr-namespace:Cartamentis.Application.ViewModels;assembly=Cartamentis.Application"
-        Title="Cartamentis - Mind Map Visualization" 
         Height="600" 
         Width="800" 
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Title="{Binding ElementName=MindMapControl, Path=DataContext.Title, StringFormat='Cartamentis - {0}', FallbackValue='Cartamentis - Mind Map'}">
     
     <!-- Input Bindings for keyboard shortcuts -->
     <Window.InputBindings>
@@ -56,14 +56,47 @@
         <!-- Select Root (Home) -->
         <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.SelectRootCommand}" 
                     Key="Home" />
-        
-        <!-- New Mind Map (Ctrl+N) -->
-        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.NewMindMapCommand}" 
-                    Key="N" 
-                    Modifiers="Control" />
     </Window.InputBindings>
     
     <Grid>
-        <local:MindMapView x:Name="MindMapControl" />
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- File menu -->
+        <Menu Grid.Row="0">
+            <MenuItem Header="_File">
+                <MenuItem Header="_New" InputGestureText="Ctrl+N"
+                          Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=NewMapCommand}" />
+                <MenuItem Header="_Open..." InputGestureText="Ctrl+O"
+                          Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=OpenMapCommand}" />
+                <Separator />
+                <MenuItem Header="_Save" InputGestureText="Ctrl+S"
+                          Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=SaveMapCommand}" />
+                <MenuItem Header="Save _As..." InputGestureText="Ctrl+Shift+S"
+                          Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=SaveAsMapCommand}" />
+                <Separator />
+                <MenuItem Header="E_xit" InputGestureText="Alt+F4"
+                          Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=ExitCommand}" />
+            </MenuItem>
+        </Menu>
+
+        <!-- Map title bar -->
+        <Border Grid.Row="1" Padding="8,4" BorderBrush="LightGray" BorderThickness="0,0,0,1">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Map:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="Gray" />
+                <TextBox MinWidth="300"
+                         FontWeight="Bold"
+                         FontSize="14"
+                         VerticalAlignment="Center"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         Text="{Binding ElementName=MindMapControl, Path=DataContext.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            </StackPanel>
+        </Border>
+
+        <local:MindMapView x:Name="MindMapControl" Grid.Row="2" />
     </Grid>
 </Window>

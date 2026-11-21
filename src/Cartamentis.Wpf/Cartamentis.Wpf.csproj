@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Cartamentis.Application\Cartamentis.Application.csproj" />
+    <ProjectReference Include="..\Cartamentis.Infrastructure\Cartamentis.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>
