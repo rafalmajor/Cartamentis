@@ -392,6 +392,25 @@ public class Topic
     }
 
     /// <summary>
+    /// Creates a deep copy of this topic and all its descendants, preserving the
+    /// original <see cref="Id"/> values. Used as an undo memento: the clone can be
+    /// re-inserted into the same mind map without id conflicts.
+    /// </summary>
+    /// <returns>A new Topic tree with the same ids, content and structure.</returns>
+    public Topic ClonePreservingIds()
+    {
+        var clone = new Topic(Id, Content, MindMap);
+
+        foreach (var child in _children)
+        {
+            var clonedChild = child.ClonePreservingIds();
+            clone.AddChild(clonedChild);
+        }
+
+        return clone;
+    }
+
+    /// <summary>
     /// Creates a new child topic for the specified parent topic.
     /// </summary>
     /// <param name="content">The content of the child topic.</param>

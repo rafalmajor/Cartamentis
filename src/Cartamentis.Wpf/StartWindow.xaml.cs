@@ -17,8 +17,8 @@ public partial class StartWindow : Window
 
     private readonly MindMapManager _manager;
 
-    /// <summary>Raised with the mind map to open and its file path (null for a new map).</summary>
-    public event Action<MindMap, string?>? MapOpened;
+    /// <summary>Raised with the mind map to open, its file path (null for a new map) and whether it was recovered from an autosave file.</summary>
+    public event Action<MindMap, string?, bool>? MapOpened;
 
     public StartWindow(MindMapManager manager)
     {
@@ -35,7 +35,7 @@ public partial class StartWindow : Window
 
     private void New_Click(object sender, RoutedEventArgs e)
     {
-        MapOpened?.Invoke(_manager.CreateNew(), null);
+        MapOpened?.Invoke(_manager.CreateNew(), null, false);
     }
 
     private void Open_Click(object sender, RoutedEventArgs e)
@@ -92,8 +92,22 @@ public partial class StartWindow : Window
     {
         try
         {
-            var mindMap = _manager.OpenAsync(path).GetAwaiter().GetResult();
-            MapOpened?.Invoke(mindMap, path);
+            var result = _manager.OpenWithRecoveryAsync(path).GetAwaiter().GetResult();
+            var recovered = result.RecoveredFromAutosave;
+            if (recovered)
+            {
+                var answer = MessageBox.Show(this,
+                    "Found unsaved changes from a previous session (autosave is newer than the file). Recover them?",
+                    "Recover autosave",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    result = new OpenMapResult(_manager.OpenAsync(path).GetAwaiter().GetResult(), path, false);
+                    recovered = false;
+                }
+            }
+            MapOpened?.Invoke(result.MindMap, result.FilePath, recovered);
         }
         catch (MindMapPersistenceException ex)
         {

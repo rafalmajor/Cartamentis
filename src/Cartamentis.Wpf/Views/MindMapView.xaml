@@ -10,31 +10,24 @@
         <converters:AddOffsetConverter x:Key="AddOffsetConverter" />
         <converters:EditingToVisibilityConverter x:Key="EditingToVisibilityConverter" />
         
-        <!-- Brush resources -->
-        <SolidColorBrush x:Key="SelectedBorderBrush" Color="#FF0066CC" />
-        <SolidColorBrush x:Key="SelectedBackgroundBrush" Color="#FFE6F2FF" />
-        <SolidColorBrush x:Key="NormalBorderBrush" Color="Black" />
-        <SolidColorBrush x:Key="NormalBackgroundBrush" Color="White" />
-        <SolidColorBrush x:Key="DragAdornerBrush" Color="#400066CC" />
-        
-        <!-- Style for Topic View -->
+        <!-- Style for Topic View (brushes and font size come from the active theme / app resources) -->
         <Style x:Key="TopicBorderStyle" TargetType="Border">
             <Setter Property="Width" Value="120" />
             <Setter Property="Height" Value="40" />
-            <Setter Property="Background" Value="{StaticResource NormalBackgroundBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource NormalBorderBrush}" />
+            <Setter Property="Background" Value="{DynamicResource NodeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource NodeBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Panel.ZIndex" Value="1" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
-                    <Setter Property="BorderBrush" Value="{StaticResource SelectedBorderBrush}" />
-                    <Setter Property="Background" Value="{StaticResource SelectedBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource NodeSelectedBorderBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource NodeSelectedBackgroundBrush}" />
                     <Setter Property="BorderThickness" Value="2" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsDragging, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
                     <Setter Property="Opacity" Value="0.5" />
-                    <Setter Property="BorderBrush" Value="{StaticResource DragAdornerBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource DragAdornerBrush}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -60,9 +53,15 @@
                   HorizontalScrollBarVisibility="Auto" 
                   VerticalScrollBarVisibility="Auto" 
                   CanContentScroll="True"
-                  Focusable="True">
-        <Canvas x:Name="MindMapCanvas" 
-                Background="White" 
+                  Focusable="True"
+                  PreviewMouseWheel="ScrollViewer_PreviewMouseWheel"
+                  PreviewMouseDown="ScrollViewer_PreviewMouseDown"
+                  PreviewMouseMove="ScrollViewer_PreviewMouseMove"
+                  PreviewMouseUp="ScrollViewer_PreviewMouseUp">
+        <Canvas x:Name="MindMapCanvas"
+                Background="{DynamicResource CanvasBackgroundBrush}"
+                Width="{Binding CanvasWidth}"
+                Height="{Binding CanvasHeight}"
                 ClipToBounds="True"
                 AllowDrop="True"
                 PreviewMouseLeftButtonDown="Canvas_PreviewMouseLeftButtonDown"
@@ -72,7 +71,10 @@
                 DragOver="Canvas_DragOver"
                 DragLeave="Canvas_DragLeave"
                 MouseRightButtonDown="Canvas_MouseRightButtonDown">
-            
+            <Canvas.LayoutTransform>
+                <ScaleTransform ScaleX="{Binding ZoomLevel}" ScaleY="{Binding ZoomLevel}" />
+            </Canvas.LayoutTransform>
+
             <!-- Connections (drawn behind topics) -->
             <ItemsControl ItemsSource="{Binding Connections}">
                 <ItemsControl.ItemsPanel>
@@ -89,13 +91,43 @@
                               Y1="{Binding From.Y, Converter={StaticResource AddOffsetConverter}, ConverterParameter=20}"
                               X2="{Binding To.X, Converter={StaticResource AddOffsetConverter}, ConverterParameter=60}" 
                               Y2="{Binding To.Y, Converter={StaticResource AddOffsetConverter}, ConverterParameter=20}"
-                              Stroke="Gray" 
-                              StrokeThickness="1" 
+                              Stroke="Gray"
+                              StrokeThickness="1"
                               Panel.ZIndex="0" />
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-            
+
+            <!-- Extra cross-connections between arbitrary topics (dashed, deletable via context menu) -->
+            <ItemsControl ItemsSource="{Binding ExtraConnections}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <Canvas />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Line X1="{Binding From.X, Converter={StaticResource AddOffsetConverter}, ConverterParameter=60}"
+                              Y1="{Binding From.Y, Converter={StaticResource AddOffsetConverter}, ConverterParameter=20}"
+                              X2="{Binding To.X, Converter={StaticResource AddOffsetConverter}, ConverterParameter=60}"
+                              Y2="{Binding To.Y, Converter={StaticResource AddOffsetConverter}, ConverterParameter=20}"
+                              Stroke="{DynamicResource ConnectionLineBrush}"
+                              StrokeThickness="2"
+                              StrokeDashArray="4 2"
+                              Panel.ZIndex="0">
+                            <Line.ContextMenu>
+                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                    <MenuItem Header="Delete connection"
+                                              Command="{Binding DataContext.RemoveConnectionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                              CommandParameter="{Binding}" />
+                                </ContextMenu>
+                            </Line.ContextMenu>
+                        </Line>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
             <!-- Topics -->
             <ItemsControl ItemsSource="{Binding AllTopics}">
                 <ItemsControl.ItemsPanel>
@@ -127,14 +159,16 @@
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     TextTrimming="CharacterEllipsis"
-                                    FontSize="12"
+                                    FontSize="{DynamicResource TopicFontSize}"
+                                    Foreground="{DynamicResource NodeForegroundBrush}"
                                     FontWeight="{Binding IsRoot, Converter={StaticResource BooleanToFontWeightConverter}}"
                                     Visibility="{Binding DataContext.EditingTopic, RelativeSource={RelativeSource AncestorType=local:MindMapView}, Converter={StaticResource EditingToVisibilityConverter}, ConverterParameter=TextBlock}" />
                                 <TextBox
                                     Text="{Binding DataContext.EditingTopicContent, RelativeSource={RelativeSource AncestorType=local:MindMapView}, UpdateSourceTrigger=PropertyChanged}"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
-                                    FontSize="12"
+                                    FontSize="{DynamicResource TopicFontSize}"
+                                    Foreground="{DynamicResource NodeForegroundBrush}"
                                     FontWeight="{Binding IsRoot, Converter={StaticResource BooleanToFontWeightConverter}}"
                                     Visibility="{Binding DataContext.EditingTopic, RelativeSource={RelativeSource AncestorType=local:MindMapView}, Converter={StaticResource EditingToVisibilityConverter}, ConverterParameter=TextBox}"
                                     LostFocus="TextBox_LostFocus"
@@ -145,21 +179,30 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
             
+            <!-- Insertion indicator shown when dropping between siblings -->
+            <Border x:Name="DropIndicator"
+                    Height="3"
+                    Background="{DynamicResource NodeSelectedBorderBrush}"
+                    Panel.ZIndex="99"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed" />
+
             <!-- Drag adorner (visual feedback during drag) -->
-            <Border x:Name="DragAdorner" 
-                    Width="120" 
-                    Height="40" 
-                    Background="{StaticResource DragAdornerBrush}" 
-                    BorderBrush="{StaticResource SelectedBorderBrush}" 
+            <Border x:Name="DragAdorner"
+                    Width="120"
+                    Height="40"
+                    Background="{DynamicResource DragAdornerBrush}" 
+                    BorderBrush="{DynamicResource NodeSelectedBorderBrush}"
                     BorderThickness="2" 
                     CornerRadius="4" 
-                    Panel.ZIndex="100" 
+                    Panel.ZIndex="100"
+                    IsHitTestVisible="False"
                     Visibility="Collapsed">
                 <TextBlock x:Name="DragAdornerText" 
                            HorizontalAlignment="Center" 
                            VerticalAlignment="Center" 
                            Foreground="White" 
-                           FontSize="12" />
+                           FontSize="{DynamicResource TopicFontSize}" />
             </Border>
         </Canvas>
     </ScrollViewer>

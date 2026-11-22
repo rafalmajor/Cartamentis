@@ -449,4 +449,555 @@ public class MindMapViewModelTests
         Assert.Same(viewModel.Root, viewModel.EditingTopic);
         Assert.Equal(viewModel.Root.Content, viewModel.EditingTopicContent);
     }
+
+    // ==================== Undo/Redo (Phase 2, step 6) ====================
+
+    [Fact]
+    public void UndoRedoCommands_AreDisabledOnNewViewModel()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        Assert.False(viewModel.UndoCommand.CanExecute(null));
+        Assert.False(viewModel.RedoCommand.CanExecute(null));
+        Assert.False(viewModel.IsDirty);
+    }
+
+    [Fact]
+    public void AddChild_ThenUndo_RemovesTopicFromDomainAndView_ThenRedo_ReaddsIt()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        viewModel.AddChildCommand.Execute(null);
+        Assert.Single(viewModel.Root.Children);
+        Assert.True(viewModel.UndoCommand.CanExecute(null));
+        Assert.True(viewModel.IsDirty);
+
+        viewModel.UndoCommand.Execute(null);
+
+        Assert.Empty(viewModel.Root.Children);
+        Assert.Empty(mindMap.Root.Children);
+        Assert.False(viewModel.UndoCommand.CanExecute(null));
+        Assert.True(viewModel.RedoCommand.CanExecute(null));
+
+        viewModel.RedoCommand.Execute(null);
+
+        var readded = Assert.Single(viewModel.Root.Children);
+        Assert.Equal("New Topic", readded.Content);
+        Assert.Single(mindMap.Root.Children);
+        Assert.True(viewModel.UndoCommand.CanExecute(null));
+        Assert.False(viewModel.RedoCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void RemoveSubtree_ThenUndo_RestoresSubtreeWithSameIdsAndSelectionCleared()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // child selected
+        viewModel.AddChildCommand.Execute(null); // grandchild selected
+        var grandchildId = viewModel.SelectedTopic!.Id;
+        viewModel.SelectedTopic = viewModel.Root.Children[0];
+        var childId = viewModel.SelectedTopic.Id;
+
+        viewModel.RemoveSubtreeCommand.Execute(null);
+        Assert.Empty(viewModel.Root.Children);
+        Assert.Null(viewModel.SelectedTopic);
+
+        viewModel.UndoCommand.Execute(null);
+
+        var restored = Assert.Single(viewModel.Root.Children);
+        Assert.Equal(childId, restored.Id);
+        Assert.Equal(grandchildId, Assert.Single(restored.Children).Id);
+        Assert.Single(mindMap.Root.Children);
+    }
+
+    [Fact]
+    public void RenameMap_ThenUndo_RestoresOriginalTitle()
+    {
+        var mindMap = MindMap.Create("Old", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        Assert.True(viewModel.RenameMap("New"));
+        viewModel.UndoCommand.Execute(null);
+
+        Assert.Equal("Old", mindMap.Title);
+        Assert.Equal("Old", viewModel.Title);
+    }
+
+    [Fact]
+    public void CommitTopicEdit_ThenUndo_RestoresOriginalContent()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null);
+        var childId = viewModel.SelectedTopic!.Id;
+
+        viewModel.StartEditingTopic(viewModel.SelectedTopic!);
+        viewModel.EditingTopicContent = "Renamed";
+        viewModel.CommitTopicEdit();
+
+        Assert.Equal("Renamed", viewModel.Root.Children[0].Content);
+        Assert.Null(viewModel.EditingTopic);
+
+        viewModel.UndoCommand.Execute(null);
+
+        Assert.Equal("New Topic", viewModel.Root.Children[0].Content);
+        Assert.Equal(childId, viewModel.Root.Children[0].Id);
+    }
+
+    [Fact]
+    public void CompleteDrag_ThenUndo_RestoresOriginalParent()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // A selected
+        viewModel.AddSiblingCommand.Execute(null); // B selected
+        var a = viewModel.Root.Children[0];
+        var b = viewModel.Root.Children[1];
+
+        viewModel.DraggedTopic = b;
+        viewModel.CompleteDrag(a);
+
+        Assert.Single(viewModel.Root.Children);
+        Assert.Equal(b.Id, Assert.Single(viewModel.Root.Children[0].Children).Id);
+
+        viewModel.UndoCommand.Execute(null);
+
+        Assert.Equal(2, viewModel.Root.Children.Count);
+        Assert.Equal(a.Id, viewModel.Root.Children[0].Id);
+        Assert.Equal(b.Id, viewModel.Root.Children[1].Id);
+        Assert.Empty(viewModel.Root.Children[0].Children);
+    }
+
+    [Fact]
+    public void Demote_ThenUndo_RestoresHierarchy()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // A selected
+        viewModel.AddSiblingCommand.Execute(null); // B selected
+
+        viewModel.DemoteCommand.Execute(null);
+        Assert.Single(viewModel.Root.Children);
+
+        viewModel.UndoCommand.Execute(null);
+
+        Assert.Equal(2, viewModel.Root.Children.Count);
+        Assert.Empty(viewModel.Root.Children[0].Children);
+    }
+
+    [Fact]
+    public void MultipleUndos_WalkBackThroughWholeHistory()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        viewModel.AddChildCommand.Execute(null);
+        viewModel.AddChildCommand.Execute(null);
+        viewModel.RenameMap("Renamed");
+        Assert.Equal(3, viewModel.AllTopics.Count()); // root + 2 children
+
+        viewModel.UndoCommand.Execute(null); // undo rename
+        Assert.Equal("Map", viewModel.Title);
+        viewModel.UndoCommand.Execute(null); // undo second add
+        Assert.Equal(2, viewModel.AllTopics.Count());
+        viewModel.UndoCommand.Execute(null); // undo first add
+        Assert.Single(viewModel.AllTopics);
+        Assert.Empty(viewModel.Root.Children);
+        Assert.False(viewModel.UndoCommand.CanExecute(null));
+    }
+
+    // ==================== Keyboard navigation (Phase 2, step 8) ====================
+
+    private MindMapViewModel CreateMapWithTwoChildren(out TopicViewModel childA, out TopicViewModel childB)
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null); // A selected
+        viewModel.AddSiblingCommand.Execute(null); // B selected
+        childA = viewModel.Root.Children[0];
+        childB = viewModel.Root.Children[1];
+        return viewModel;
+    }
+
+    [Fact]
+    public void NavigateDown_MovesToNextSibling()
+    {
+        var viewModel = CreateMapWithTwoChildren(out var a, out var b);
+        viewModel.SelectedTopic = a;
+
+        viewModel.NavigateDownCommand.Execute(null);
+
+        Assert.Same(b, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateDown_OnLastSibling_KeepsSelection()
+    {
+        var viewModel = CreateMapWithTwoChildren(out _, out var b);
+        viewModel.SelectedTopic = b;
+
+        viewModel.NavigateDownCommand.Execute(null);
+
+        Assert.Same(b, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateUp_MovesToPreviousSibling()
+    {
+        var viewModel = CreateMapWithTwoChildren(out var a, out var b);
+        viewModel.SelectedTopic = b;
+
+        viewModel.NavigateUpCommand.Execute(null);
+
+        Assert.Same(a, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateUp_OnFirstChild_MovesToParent()
+    {
+        var viewModel = CreateMapWithTwoChildren(out var a, out _);
+        viewModel.SelectedTopic = a;
+
+        viewModel.NavigateUpCommand.Execute(null);
+
+        Assert.Same(viewModel.Root, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateUp_OnRoot_KeepsSelection()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        Assert.Same(viewModel.Root, viewModel.SelectedTopic);
+
+        viewModel.NavigateUpCommand.Execute(null);
+
+        Assert.Same(viewModel.Root, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateLeft_MovesToParent()
+    {
+        var viewModel = CreateMapWithTwoChildren(out var a, out _);
+        viewModel.SelectedTopic = a;
+
+        viewModel.NavigateLeftCommand.Execute(null);
+
+        Assert.Same(viewModel.Root, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateLeft_OnRoot_KeepsSelection()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+
+        viewModel.NavigateLeftCommand.Execute(null);
+
+        Assert.Same(viewModel.Root, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateRight_MovesToFirstChild()
+    {
+        var viewModel = CreateMapWithTwoChildren(out var a, out _);
+        viewModel.SelectedTopic = viewModel.Root;
+
+        viewModel.NavigateRightCommand.Execute(null);
+
+        Assert.Same(a, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateRight_OnLeaf_KeepsSelection()
+    {
+        var viewModel = CreateMapWithTwoChildren(out var a, out _);
+        viewModel.SelectedTopic = a;
+
+        viewModel.NavigateRightCommand.Execute(null);
+
+        Assert.Same(a, viewModel.SelectedTopic);
+    }
+
+    [Fact]
+    public void NavigateCommands_AreDisabledWhenNothingSelected()
+    {
+        var viewModel = CreateMapWithTwoChildren(out var a, out _);
+        viewModel.SelectedTopic = null;
+
+        Assert.False(viewModel.NavigateUpCommand.CanExecute(null));
+        Assert.False(viewModel.NavigateDownCommand.CanExecute(null));
+        Assert.False(viewModel.NavigateLeftCommand.CanExecute(null));
+        Assert.False(viewModel.NavigateRightCommand.CanExecute(null));
+        Assert.Same(a, viewModel.Root.Children[0]); // sanity: map intact
+    }
+
+    [Fact]
+    public void NavigateRight_ThenNavigateLeft_ReturnsToParent()
+    {
+        var viewModel = CreateMapWithTwoChildren(out var a, out _);
+        viewModel.SelectedTopic = viewModel.Root;
+
+        viewModel.NavigateRightCommand.Execute(null);
+        Assert.Same(a, viewModel.SelectedTopic);
+        viewModel.NavigateLeftCommand.Execute(null);
+
+        Assert.Same(viewModel.Root, viewModel.SelectedTopic);
+    }
+
+    // ==================== Drop between siblings / reorder (Phase 2, step 9) ====================
+
+    private MindMapViewModel CreateMapWithThreeChildren(out TopicViewModel a, out TopicViewModel b, out TopicViewModel c)
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null);   // A
+        viewModel.AddSiblingCommand.Execute(null); // B
+        viewModel.AddSiblingCommand.Execute(null); // C
+        a = viewModel.Root.Children[0];
+        b = viewModel.Root.Children[1];
+        c = viewModel.Root.Children[2];
+        return viewModel;
+    }
+
+    [Fact]
+    public void CompleteDrop_OnSiblingBefore_ReordersToFront()
+    {
+        var viewModel = CreateMapWithThreeChildren(out var a, out _, out var c);
+
+        viewModel.DraggedTopic = c;
+        viewModel.CompleteDrop(a, insertBefore: true);
+
+        Assert.Equal(new[] { c.Id, a.Id, viewModel.Root.Children[2].Id },
+            viewModel.Root.Children.Select(t => t.Id).ToArray());
+        Assert.Null(viewModel.DraggedTopic);
+        Assert.True(viewModel.IsDirty);
+    }
+
+    [Fact]
+    public void CompleteDrop_OnSiblingAfter_ReordersToEnd()
+    {
+        var viewModel = CreateMapWithThreeChildren(out var a, out var b, out var c);
+
+        viewModel.DraggedTopic = a;
+        viewModel.CompleteDrop(c, insertBefore: false);
+
+        Assert.Equal(new[] { b.Id, c.Id, a.Id },
+            viewModel.Root.Children.Select(t => t.Id).ToArray());
+    }
+
+    [Fact]
+    public void CompleteDrop_Reorder_UpdatesDomainOrderToo()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null);
+        viewModel.AddSiblingCommand.Execute(null);
+        viewModel.AddSiblingCommand.Execute(null);
+        var a = viewModel.Root.Children[0];
+        var c = viewModel.Root.Children[2];
+
+        viewModel.DraggedTopic = c;
+        viewModel.CompleteDrop(a, insertBefore: true);
+
+        var domainOrder = mindMap.Root.Children.Select(t => t.Id.Value).ToArray();
+        Assert.Equal(c.Id, domainOrder[0]);
+        Assert.Equal(a.Id, domainOrder[1]);
+    }
+
+    [Fact]
+    public void CompleteDrop_Reorder_IsUndoable()
+    {
+        var viewModel = CreateMapWithThreeChildren(out var a, out _, out var c);
+        var originalOrder = viewModel.Root.Children.Select(t => t.Id).ToArray();
+
+        viewModel.DraggedTopic = c;
+        viewModel.CompleteDrop(a, insertBefore: true);
+        Assert.NotEqual(originalOrder, viewModel.Root.Children.Select(t => t.Id).ToArray());
+
+        viewModel.UndoCommand.Execute(null);
+
+        Assert.Equal(originalOrder, viewModel.Root.Children.Select(t => t.Id).ToArray());
+    }
+
+    [Fact]
+    public void CompleteDrop_SamePosition_DoesNotPushHistoryEntry()
+    {
+        var viewModel = CreateMapWithThreeChildren(out var a, out var b, out var c);
+
+        viewModel.DraggedTopic = b;
+        viewModel.CompleteDrop(a, insertBefore: false); // B is already right after A
+
+        Assert.Equal(new[] { a.Id, b.Id, c.Id },
+            viewModel.Root.Children.Select(t => t.Id).ToArray());
+
+        // No reorder command was pushed: the first undo removes the last added sibling (C),
+        // not a reorder.
+        viewModel.UndoCommand.Execute(null);
+        Assert.Equal(new[] { a.Id, b.Id },
+            viewModel.Root.Children.Select(t => t.Id).ToArray());
+    }
+
+    [Fact]
+    public void CompleteDrop_OnSelf_IsIgnored()
+    {
+        var viewModel = CreateMapWithThreeChildren(out var a, out var b, out var c);
+        var order = viewModel.Root.Children.Select(t => t.Id).ToArray();
+
+        viewModel.DraggedTopic = a;
+        viewModel.CompleteDrop(a, insertBefore: true);
+
+        Assert.Equal(order, viewModel.Root.Children.Select(t => t.Id).ToArray());
+
+        // No command was pushed: undo removes the last added sibling (C).
+        viewModel.UndoCommand.Execute(null);
+        Assert.Equal(new[] { a.Id, b.Id }, viewModel.Root.Children.Select(t => t.Id).ToArray());
+    }
+
+    [Fact]
+    public void CompleteDrop_OnNonSibling_MovesSubtreeAsChild()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null);   // A selected
+        viewModel.AddSiblingCommand.Execute(null); // B selected
+        var a = viewModel.Root.Children[0];
+        var b = viewModel.Root.Children[1];
+        viewModel.SelectedTopic = a;
+        viewModel.AddChildCommand.Execute(null);   // A1 child of A, selected
+        var a1 = viewModel.Root.Children[0].Children[0];
+
+        viewModel.DraggedTopic = b;
+        viewModel.CompleteDrop(a1, insertBefore: false); // different parent -> move as child
+
+        Assert.Single(viewModel.Root.Children);
+        var newA = viewModel.Root.Children[0];
+        Assert.Equal(a.Id, newA.Id);
+        Assert.Equal(b.Id, Assert.Single(Assert.Single(newA.Children).Children).Id);
+    }
+
+    [Fact]
+    public void CanDropBetween_TrueForSiblings_FalseOtherwise()
+    {
+        var mindMap = MindMap.Create("Map", "Root");
+        var viewModel = new MindMapViewModel(mindMap, _layoutService);
+        viewModel.AddChildCommand.Execute(null);   // A selected
+        viewModel.AddSiblingCommand.Execute(null); // B selected
+        var a = viewModel.Root.Children[0];
+        var b = viewModel.Root.Children[1];
+        viewModel.SelectedTopic = a;
+        viewModel.AddChildCommand.Execute(null);   // A1 child of A
+        a = viewModel.Root.Children[0];            // re-fetch after rebuild
+        var a1 = a.Children[0];
+
+        viewModel.DraggedTopic = a;
+        Assert.True(viewModel.CanDropBetween(b));       // same parent (root)
+        Assert.False(viewModel.CanDropBetween(a));      // self
+        Assert.False(viewModel.CanDropBetween(a1));     // different parent
+        Assert.False(viewModel.CanDropBetween(viewModel.Root)); // root has no parent
+
+        viewModel.DraggedTopic = null;
+        Assert.False(viewModel.CanDropBetween(b));      // nothing dragged
+    }
+
+    // ==================== Zoom (Phase 2, step 10) ====================
+
+    [Fact]
+    public void ZoomLevel_DefaultsToOne()
+    {
+        var viewModel = new MindMapViewModel(MindMap.Create("Map", "Root"), _layoutService);
+
+        Assert.Equal(1.0, viewModel.ZoomLevel);
+    }
+
+    [Fact]
+    public void ZoomIn_MultipliesByZoomStep()
+    {
+        var viewModel = new MindMapViewModel(MindMap.Create("Map", "Root"), _layoutService);
+
+        viewModel.ZoomIn();
+
+        Assert.Equal(1.2, viewModel.ZoomLevel, precision: 10);
+    }
+
+    [Fact]
+    public void ZoomOut_DividesByZoomStep()
+    {
+        var viewModel = new MindMapViewModel(MindMap.Create("Map", "Root"), _layoutService);
+
+        viewModel.ZoomOut();
+
+        Assert.Equal(1.0 / 1.2, viewModel.ZoomLevel, precision: 10);
+    }
+
+    [Fact]
+    public void ZoomLevel_ClampedAtMax()
+    {
+        var viewModel = new MindMapViewModel(MindMap.Create("Map", "Root"), _layoutService);
+        viewModel.ZoomLevel = 1.9;
+
+        viewModel.ZoomIn();
+
+        Assert.Equal(MindMapViewModel.MaxZoomLevel, viewModel.ZoomLevel);
+    }
+
+    [Fact]
+    public void ZoomLevel_ClampedAtMin()
+    {
+        var viewModel = new MindMapViewModel(MindMap.Create("Map", "Root"), _layoutService);
+        viewModel.ZoomLevel = 0.6;
+
+        viewModel.ZoomOut();
+
+        Assert.Equal(MindMapViewModel.MinZoomLevel, viewModel.ZoomLevel);
+    }
+
+    [Fact]
+    public void ZoomLevel_SetterClampsOutOfRangeValues()
+    {
+        var viewModel = new MindMapViewModel(MindMap.Create("Map", "Root"), _layoutService);
+
+        viewModel.ZoomLevel = 10.0;
+        Assert.Equal(MindMapViewModel.MaxZoomLevel, viewModel.ZoomLevel);
+
+        viewModel.ZoomLevel = 0.01;
+        Assert.Equal(MindMapViewModel.MinZoomLevel, viewModel.ZoomLevel);
+    }
+
+    [Fact]
+    public void ResetZoom_ReturnsToOne()
+    {
+        var viewModel = new MindMapViewModel(MindMap.Create("Map", "Root"), _layoutService);
+        viewModel.ZoomLevel = 1.8;
+
+        viewModel.ResetZoom();
+
+        Assert.Equal(1.0, viewModel.ZoomLevel);
+    }
+
+    [Fact]
+    public void ZoomCommands_ExecuteAndRaisePropertyChanged()
+    {
+        var viewModel = new MindMapViewModel(MindMap.Create("Map", "Root"), _layoutService);
+        var changed = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        viewModel.ZoomInCommand.Execute(null);
+        Assert.Equal(1.2, viewModel.ZoomLevel, precision: 10);
+
+        viewModel.ZoomOutCommand.Execute(null);
+        Assert.Equal(1.0, viewModel.ZoomLevel, precision: 10);
+
+        viewModel.ZoomInCommand.Execute(null);
+        viewModel.ResetZoomCommand.Execute(null);
+        Assert.Equal(1.0, viewModel.ZoomLevel);
+
+        Assert.Contains(nameof(MindMapViewModel.ZoomLevel), changed);
+        Assert.True(viewModel.ZoomInCommand.CanExecute(null));
+        Assert.True(viewModel.ZoomOutCommand.CanExecute(null));
+        Assert.True(viewModel.ResetZoomCommand.CanExecute(null));
+    }
 }

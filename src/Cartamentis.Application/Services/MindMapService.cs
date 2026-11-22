@@ -1,4 +1,5 @@
 using Cartamentis.Application.Commands;
+using Cartamentis.Domain.Connections;
 using Cartamentis.Domain.MindMaps;
 using Cartamentis.Domain.Topics;
 
@@ -16,6 +17,11 @@ public class MindMapService
     /// Gets the current mind map being managed.
     /// </summary>
     public MindMap CurrentMindMap { get; private set; }
+
+    /// <summary>
+    /// Gets the undo/redo history for mutations of the current mind map.
+    /// </summary>
+    public CommandHistory History { get; } = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MindMapService"/> class.
@@ -157,15 +163,13 @@ public class MindMapService
         if (topic.IsRoot)
             throw new InvalidOperationException("Cannot remove root topic.");
 
-        var parent = topic.Parent;
-        if (parent != null)
-        {
-            parent.RemoveChild(topic);
-        }
+        // Cascades away all connections touching the topic.
+        CurrentMindMap.RemoveTopicSubtree(topicId);
     }
 
     /// <summary>
-    /// Removes a topic and all its descendants.
+    /// Removes a topic and all its descendants, cascading away all connections
+    /// that touch the removed subtree.
     /// </summary>
     /// <param name="topicId">The ID of the topic to remove.</param>
     public void RemoveSubtree(TopicId topicId)
@@ -177,12 +181,34 @@ public class MindMapService
         if (topic.IsRoot)
             throw new InvalidOperationException("Cannot remove root topic.");
 
-        var parent = topic.Parent;
-        if (parent != null)
-        {
-            parent.RemoveChild(topic);
-        }
+        // Cascades away all connections touching the topic or its descendants.
+        CurrentMindMap.RemoveTopicSubtree(topicId);
     }
+
+    /// <summary>
+    /// Adds a cross-connection between two topics of the current mind map.
+    /// Throws when the topics are unknown, identical, or already connected.
+    /// </summary>
+    public Connection AddConnection(TopicId fromTopicId, TopicId toTopicId)
+        => CurrentMindMap.AddConnection(fromTopicId, toTopicId);
+
+    /// <summary>
+    /// Removes the connection with the given id. Returns false when it does not exist.
+    /// </summary>
+    public bool RemoveConnection(ConnectionId connectionId)
+        => CurrentMindMap.RemoveConnection(connectionId);
+
+    /// <summary>
+    /// Restores a connection with its original id (used by undo).
+    /// </summary>
+    public void RestoreConnection(Connection connection)
+        => CurrentMindMap.RestoreConnection(connection);
+
+    /// <summary>
+    /// Finds a connection by its id in the current mind map, or null.
+    /// </summary>
+    public Connection? FindConnection(ConnectionId connectionId)
+        => CurrentMindMap.Connections.FirstOrDefault(c => c.Id == connectionId);
 
     /// <summary>
     /// Moves a subtree to a new parent.

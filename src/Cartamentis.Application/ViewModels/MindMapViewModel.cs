@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using Cartamentis.Application.Commands;
+using Cartamentis.Application.Commands.Undoable;
 using Cartamentis.Application.Services;
+using Cartamentis.Domain.Connections;
 using Cartamentis.Domain.MindMaps;
 using Cartamentis.Domain.Topics;
 
@@ -79,6 +81,12 @@ public class MindMapViewModel : ObservableObject
     public IEnumerable<(TopicViewModel From, TopicViewModel To)> Connections => GetAllConnections(Root);
 
     /// <summary>
+    /// Gets the cross-connections between arbitrary topics (in addition to the tree edges
+    /// exposed via <see cref="Connections"/>). Rebuilt together with the topic tree.
+    /// </summary>
+    public ObservableCollection<ConnectionViewModel> ExtraConnections { get; } = new();
+
+    /// <summary>
     /// Gets the canvas width.
     /// </summary>
     public double CanvasWidth
@@ -94,6 +102,33 @@ public class MindMapViewModel : ObservableObject
     {
         get => _canvasHeight;
         set => SetField(ref _canvasHeight, value);
+    }
+
+    /// <summary>
+    /// The minimum zoom level.
+    /// </summary>
+    public const double MinZoomLevel = 0.5;
+
+    /// <summary>
+    /// The maximum zoom level.
+    /// </summary>
+    public const double MaxZoomLevel = 2.0;
+
+    /// <summary>
+    /// The zoom multiplier applied by a single zoom-in/zoom-out step.
+    /// </summary>
+    public const double ZoomStep = 1.2;
+
+    private double _zoomLevel = 1.0;
+
+    /// <summary>
+    /// Gets or sets the current zoom level. Values are clamped to
+    /// [<see cref="MinZoomLevel"/>, <see cref="MaxZoomLevel"/>].
+    /// </summary>
+    public double ZoomLevel
+    {
+        get => _zoomLevel;
+        set => SetField(ref _zoomLevel, Math.Clamp(value, MinZoomLevel, MaxZoomLevel));
     }
 
     /// <summary>
@@ -137,6 +172,25 @@ public class MindMapViewModel : ObservableObject
     public RelayCommand NewMindMapCommand { get; private set; } = null!;
     public RelayCommand SelectRootCommand { get; private set; } = null!;
     public RelayCommand RenameMapCommand { get; private set; } = null!;
+    public RelayCommand UndoCommand { get; private set; } = null!;
+    public RelayCommand RedoCommand { get; private set; } = null!;
+    public RelayCommand NavigateUpCommand { get; private set; } = null!;
+    public RelayCommand NavigateDownCommand { get; private set; } = null!;
+    public RelayCommand NavigateLeftCommand { get; private set; } = null!;
+    public RelayCommand NavigateRightCommand { get; private set; } = null!;
+    public RelayCommand ZoomInCommand { get; private set; } = null!;
+    public RelayCommand ZoomOutCommand { get; private set; } = null!;
+    public RelayCommand ResetZoomCommand { get; private set; } = null!;
+
+    /// <summary>
+    /// Gets the undo/redo history of the edited mind map.
+    /// </summary>
+    public CommandHistory History => _mindMapService.History;
+
+    /// <summary>
+    /// Gets a value indicating whether the mind map has unsaved changes.
+    /// </summary>
+    public bool IsDirty => _mindMapService.History.IsDirty;
 
     /// <summary>
     /// Commands with parameters
@@ -145,6 +199,7 @@ public class MindMapViewModel : ObservableObject
     public RelayCommand<TopicViewModel> StartDragCommand { get; private set; } = null!;
     public RelayCommand<TopicViewModel> EditTopicCommand { get; private set; } = null!;
     public RelayCommand<TopicViewModel> ExtractSubtreeCommand { get; private set; } = null!;
+    public RelayCommand<ConnectionViewModel> RemoveConnectionCommand { get; private set; } = null!;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MindMapViewModel"/> class.
@@ -155,6 +210,7 @@ public class MindMapViewModel : ObservableObject
     {
         _layoutService = layoutService ?? throw new ArgumentNullException(nameof(layoutService));
         _mindMapService = new MindMapService(mindMap, layoutService);
+        _mindMapService.History.Changed += OnHistoryChanged;
 
         if (mindMap == null)
         {
@@ -163,6 +219,7 @@ public class MindMapViewModel : ObservableObject
 
         // Map the domain model to view models
         Root = MapTopic(mindMap.Root);
+        RebuildExtraConnections();
 
         // Select the root by default
         SelectedTopic = Root;
@@ -228,6 +285,51 @@ public class MindMapViewModel : ObservableObject
             canExecute: () => true
         );
 
+        UndoCommand = new RelayCommand(
+            execute: Undo,
+            canExecute: () => _mindMapService.History.CanUndo
+        );
+
+        RedoCommand = new RelayCommand(
+            execute: Redo,
+            canExecute: () => _mindMapService.History.CanRedo
+        );
+
+        NavigateUpCommand = new RelayCommand(
+            execute: NavigateUp,
+            canExecute: () => SelectedTopic != null
+        );
+
+        NavigateDownCommand = new RelayCommand(
+            execute: NavigateDown,
+            canExecute: () => SelectedTopic != null
+        );
+
+        NavigateLeftCommand = new RelayCommand(
+            execute: NavigateLeft,
+            canExecute: () => SelectedTopic != null
+        );
+
+        NavigateRightCommand = new RelayCommand(
+            execute: NavigateRight,
+            canExecute: () => SelectedTopic != null
+        );
+
+        ZoomInCommand = new RelayCommand(
+            execute: ZoomIn,
+            canExecute: () => true
+        );
+
+        ZoomOutCommand = new RelayCommand(
+            execute: ZoomOut,
+            canExecute: () => true
+        );
+
+        ResetZoomCommand = new RelayCommand(
+            execute: ResetZoom,
+            canExecute: () => true
+        );
+
         // Commands with parameters
         SelectTopicCommand = new RelayCommand<TopicViewModel>(
             execute: SelectTopic,
@@ -246,6 +348,11 @@ public class MindMapViewModel : ObservableObject
 
         ExtractSubtreeCommand = new RelayCommand<TopicViewModel>(
             execute: ExtractSubtree,
+            canExecute: _ => true
+        );
+
+        RemoveConnectionCommand = new RelayCommand<ConnectionViewModel>(
+            execute: RemoveConnection,
             canExecute: _ => true
         );
     }
@@ -271,7 +378,7 @@ public class MindMapViewModel : ObservableObject
             return false;
         }
 
-        _mindMapService.CurrentMindMap.Rename(trimmed);
+        _mindMapService.History.Execute(new RenameMindMapCommand(_mindMapService, trimmed));
         OnPropertyChanged(nameof(Title));
         return true;
     }
@@ -313,12 +420,12 @@ public class MindMapViewModel : ObservableObject
     {
         if (EditingTopic != null && EditingTopicContent != null)
         {
-            var command = new UpdateTopicContentCommand(
-                new TopicId(EditingTopic.Id),
-                EditingTopicContent
-            );
-            _mindMapService.ExecuteCommand(command);
-            EditingTopic.Content = EditingTopicContent;
+            var trimmed = EditingTopicContent.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed) && trimmed != EditingTopic.Content)
+            {
+                _mindMapService.History.Execute(
+                    new RenameTopicCommand(_mindMapService, new TopicId(EditingTopic.Id), trimmed));
+            }
         }
         EditingTopic = null;
         EditingTopicContent = null;
@@ -344,24 +451,15 @@ public class MindMapViewModel : ObservableObject
         var draggedDomain = FindDomainTopic(DraggedTopic.Id);
         var targetDomain = FindDomainTopic(target.Id);
 
-        if (draggedDomain == null || targetDomain == null) return;
-
-        var command = new MoveChildToCommand(
-            draggedDomain.Id,
-            targetDomain.Id
-        );
-        _mindMapService.ExecuteCommand(command);
-        _mindMapService.ExecuteCommand(command);
-
-        // Update the view model
-        var draggedParent = FindViewModelByTopicId(draggedDomain.Parent!.Id);
-        if (draggedParent != null)
+        if (draggedDomain != null && targetDomain != null
+            && draggedDomain.Parent?.Id != targetDomain.Id
+            && !targetDomain.IsDescendantOf(draggedDomain))
         {
-            draggedParent.RemoveChild(DraggedTopic);
+            _mindMapService.History.Execute(
+                new MoveSubtreeCommand(_mindMapService, draggedDomain.Id, targetDomain.Id));
         }
-        target.AddChild(DraggedTopic);
+
         DraggedTopic = null;
-        CalculateLayout(CanvasWidth, CanvasHeight);
     }
 
     /// <summary>
@@ -373,13 +471,167 @@ public class MindMapViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Determines whether a connection can be created between the dragged topic and the target:
+    /// they must be different topics and not already connected (in either direction).
+    /// </summary>
+    /// <param name="target">The drop target topic.</param>
+    public bool CanConnect(TopicViewModel target)
+    {
+        if (DraggedTopic == null || target == null) return false;
+        if (DraggedTopic.Id == target.Id) return false;
+        var from = FindDomainTopic(DraggedTopic.Id);
+        var to = FindDomainTopic(target.Id);
+        if (from == null || to == null) return false;
+        return !_mindMapService.CurrentMindMap.Connections.Any(c => c.Connects(from.Id, to.Id));
+    }
+
+    /// <summary>
+    /// Creates a cross-connection between two topics (Ctrl+drag gesture). Invalid pairs
+    /// (same topic, already connected) are ignored. The operation is undoable.
+    /// </summary>
+    /// <param name="from">The source topic.</param>
+    /// <param name="to">The target topic.</param>
+    public void AddConnection(TopicViewModel from, TopicViewModel to)
+    {
+        if (from == null || to == null || from.Id == to.Id) return;
+
+        var fromDomain = FindDomainTopic(from.Id);
+        var toDomain = FindDomainTopic(to.Id);
+        if (fromDomain == null || toDomain == null) return;
+
+        try
+        {
+            _mindMapService.History.Execute(
+                new AddConnectionCommand(_mindMapService, fromDomain.Id, toDomain.Id));
+        }
+        catch (InvalidOperationException)
+        {
+            // Duplicate connection between these topics already exists - ignore.
+        }
+
+        DraggedTopic = null;
+    }
+
+    /// <summary>
+    /// Removes the given cross-connection. The operation is undoable.
+    /// </summary>
+    /// <param name="connection">The connection view model to remove.</param>
+    private void RemoveConnection(ConnectionViewModel? connection)
+    {
+        if (connection == null) return;
+        _mindMapService.History.Execute(
+            new RemoveConnectionCommand(_mindMapService, new ConnectionId(connection.Id)));
+    }
+
+    /// <summary>
+    /// Determines whether the dragged topic can be dropped between siblings of the target
+    /// (i.e. both share the same parent), which triggers a reorder instead of a move.
+    /// </summary>
+    /// <param name="target">The target topic under the drop position.</param>
+    public bool CanDropBetween(TopicViewModel target)
+    {
+        if (DraggedTopic == null || target == null) return false;
+        if (DraggedTopic.Id == target.Id) return false;
+        var draggedParent = FindParentViewModel(DraggedTopic);
+        var targetParent = FindParentViewModel(target);
+        return draggedParent != null && ReferenceEquals(draggedParent, targetParent);
+    }
+
+    /// <summary>
+    /// Completes the drag operation. When the target is a sibling of the dragged topic the
+    /// dragged topic is reordered among the siblings (before or after the target depending on
+    /// <paramref name="insertBefore"/>); otherwise it is moved as a child of the target.
+    /// </summary>
+    /// <param name="target">The target topic under the drop position.</param>
+    /// <param name="insertBefore">True to insert before the target sibling; false to insert after it.</param>
+    public void CompleteDrop(TopicViewModel target, bool insertBefore)
+    {
+        if (DraggedTopic == null || target == null) return;
+
+        var draggedDomain = FindDomainTopic(DraggedTopic.Id);
+        var targetDomain = FindDomainTopic(target.Id);
+
+        if (draggedDomain != null && targetDomain != null
+            && draggedDomain.Id != targetDomain.Id)
+        {
+            if (CanDropBetween(target))
+            {
+                var parent = FindParentViewModel(DraggedTopic)!;
+                var oldIndex = parent.Children.IndexOf(DraggedTopic);
+                var targetIndex = parent.Children.IndexOf(target);
+                var newIndex = insertBefore ? targetIndex : targetIndex + 1;
+                if (oldIndex >= 0 && oldIndex < newIndex)
+                {
+                    newIndex--;
+                }
+                if (newIndex != oldIndex && newIndex >= 0 && newIndex < parent.Children.Count)
+                {
+                    _mindMapService.History.Execute(
+                        new ReorderSiblingCommand(_mindMapService, draggedDomain.Id, newIndex));
+                }
+            }
+            else if (draggedDomain.Parent?.Id != targetDomain.Id
+                && !targetDomain.IsDescendantOf(draggedDomain))
+            {
+                _mindMapService.History.Execute(
+                    new MoveSubtreeCommand(_mindMapService, draggedDomain.Id, targetDomain.Id));
+            }
+        }
+
+        DraggedTopic = null;
+    }
+
+    /// <summary>
     /// Refreshes the CanExecute state for all commands.
-    /// With CommunityToolkit.Mvvm, we need to recreate the commands to update CanExecute.
     /// </summary>
     private void RefreshCommands()
     {
-        InitializeCommands();
+        AddChildCommand?.RaiseCanExecuteChanged();
+        AddSiblingCommand?.RaiseCanExecuteChanged();
+        RemoveLeafCommand?.RaiseCanExecuteChanged();
+        RemoveSubtreeCommand?.RaiseCanExecuteChanged();
+        PromoteCommand?.RaiseCanExecuteChanged();
+        DemoteCommand?.RaiseCanExecuteChanged();
+        CloneSubtreeCommand?.RaiseCanExecuteChanged();
+        NewMindMapCommand?.RaiseCanExecuteChanged();
+        SelectRootCommand?.RaiseCanExecuteChanged();
+        RenameMapCommand?.RaiseCanExecuteChanged();
+        UndoCommand?.RaiseCanExecuteChanged();
+        RedoCommand?.RaiseCanExecuteChanged();
+        NavigateUpCommand?.RaiseCanExecuteChanged();
+        NavigateDownCommand?.RaiseCanExecuteChanged();
+        NavigateLeftCommand?.RaiseCanExecuteChanged();
+        NavigateRightCommand?.RaiseCanExecuteChanged();
+        ZoomInCommand?.RaiseCanExecuteChanged();
+        ZoomOutCommand?.RaiseCanExecuteChanged();
+        ResetZoomCommand?.RaiseCanExecuteChanged();
+        SelectTopicCommand?.RaiseCanExecuteChanged();
+        StartDragCommand?.RaiseCanExecuteChanged();
+        EditTopicCommand?.RaiseCanExecuteChanged();
+        ExtractSubtreeCommand?.RaiseCanExecuteChanged();
+        RemoveConnectionCommand?.RaiseCanExecuteChanged();
     }
+
+    /// <summary>
+    /// Handles history changes: rebuilds the view model tree from the domain and refreshes commands.
+    /// </summary>
+    private void OnHistoryChanged(object? sender, EventArgs e)
+    {
+        RebuildViewModel();
+        RefreshCommands();
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(IsDirty));
+    }
+
+    /// <summary>
+    /// Undoes the most recent mind map mutation.
+    /// </summary>
+    public void Undo() => _mindMapService.History.Undo();
+
+    /// <summary>
+    /// Redoes the most recently undone mind map mutation.
+    /// </summary>
+    public void Redo() => _mindMapService.History.Redo();
 
     // ==================== Selection & Drag/Drop ====================
 
@@ -401,6 +653,57 @@ public class MindMapViewModel : ObservableObject
         DraggedTopic = topic;
     }
 
+    // ==================== Keyboard Navigation ====================
+
+    /// <summary>
+    /// Moves the selection to the previous sibling; if there is none, to the parent.
+    /// </summary>
+    public void NavigateUp()
+    {
+        if (SelectedTopic == null) return;
+        var parent = FindParentViewModel(SelectedTopic);
+        if (parent == null) return;
+        var index = parent.Children.IndexOf(SelectedTopic);
+        SelectedTopic = index > 0 ? parent.Children[index - 1] : parent;
+    }
+
+    /// <summary>
+    /// Moves the selection to the next sibling, if any.
+    /// </summary>
+    public void NavigateDown()
+    {
+        if (SelectedTopic == null) return;
+        var parent = FindParentViewModel(SelectedTopic);
+        if (parent == null) return;
+        var index = parent.Children.IndexOf(SelectedTopic);
+        if (index >= 0 && index < parent.Children.Count - 1)
+        {
+            SelectedTopic = parent.Children[index + 1];
+        }
+    }
+
+    /// <summary>
+    /// Moves the selection to the parent topic, if any.
+    /// </summary>
+    public void NavigateLeft()
+    {
+        if (SelectedTopic == null) return;
+        var parent = FindParentViewModel(SelectedTopic);
+        if (parent != null)
+        {
+            SelectedTopic = parent;
+        }
+    }
+
+    /// <summary>
+    /// Moves the selection to the first child topic, if any.
+    /// </summary>
+    public void NavigateRight()
+    {
+        if (SelectedTopic == null || SelectedTopic.Children.Count == 0) return;
+        SelectedTopic = SelectedTopic.Children[0];
+    }
+
 
     // ==================== Operation Methods ====================
 
@@ -415,12 +718,13 @@ public class MindMapViewModel : ObservableObject
         var domainTopic = FindDomainTopic(SelectedTopic.Id);
         if (domainTopic == null) return;
 
-        var newTopic = _mindMapService.AddChild(domainTopic.Id, content);
-        var newViewModel = MapTopic(newTopic);
+        var command = new AddTopicCommand(_mindMapService, domainTopic.Id, content, asSibling: false);
+        _mindMapService.History.Execute(command);
 
-        SelectedTopic.AddChild(newViewModel);
-        CalculateLayout(CanvasWidth, CanvasHeight);
-        SelectedTopic = newViewModel;
+        if (command.CreatedTopicId is { } createdId)
+        {
+            SelectedTopic = FindViewModelByTopicId(createdId);
+        }
     }
 
     /// <summary>
@@ -434,17 +738,13 @@ public class MindMapViewModel : ObservableObject
         var domainTopic = FindDomainTopic(SelectedTopic.Id);
         if (domainTopic == null) return;
 
-        var newTopic = _mindMapService.AddSibling(domainTopic.Id, content);
-        var newViewModel = MapTopic(newTopic);
+        var command = new AddTopicCommand(_mindMapService, domainTopic.Id, content, asSibling: true);
+        _mindMapService.History.Execute(command);
 
-        var parent = FindViewModelByTopicId(domainTopic.Parent!.Id);
-        if (parent != null)
+        if (command.CreatedTopicId is { } createdId)
         {
-            parent.AddChild(newViewModel);
+            SelectedTopic = FindViewModelByTopicId(createdId);
         }
-
-        CalculateLayout(CanvasWidth, CanvasHeight);
-        SelectedTopic = newViewModel;
     }
 
     /// <summary>
@@ -457,12 +757,7 @@ public class MindMapViewModel : ObservableObject
         var domainTopic = FindDomainTopic(SelectedTopic.Id);
         if (domainTopic == null || !domainTopic.IsLeaf) return;
 
-        var parent = FindParentViewModel(SelectedTopic);
-        if (parent == null) return;
-
-        _mindMapService.RemoveLeaf(domainTopic.Id);
-        parent.RemoveChild(SelectedTopic);
-        CalculateLayout(CanvasWidth, CanvasHeight);
+        _mindMapService.History.Execute(new RemoveTopicCommand(_mindMapService, domainTopic.Id));
         SelectedTopic = null;
     }
 
@@ -476,12 +771,7 @@ public class MindMapViewModel : ObservableObject
         var domainTopic = FindDomainTopic(SelectedTopic.Id);
         if (domainTopic == null) return;
 
-        var parent = FindParentViewModel(SelectedTopic);
-        if (parent == null) return;
-
-        _mindMapService.RemoveSubtree(domainTopic.Id);
-        parent.RemoveChild(SelectedTopic);
-        CalculateLayout(CanvasWidth, CanvasHeight);
+        _mindMapService.History.Execute(new RemoveTopicCommand(_mindMapService, domainTopic.Id));
         SelectedTopic = null;
     }
 
@@ -495,8 +785,7 @@ public class MindMapViewModel : ObservableObject
         var domainTopic = FindDomainTopic(SelectedTopic.Id);
         if (domainTopic == null) return;
 
-        _mindMapService.Promote(domainTopic.Id);
-        RebuildViewModel();
+        _mindMapService.History.Execute(new PromoteTopicCommand(_mindMapService, domainTopic.Id));
         SelectedTopic = FindViewModelByTopicId(domainTopic.Id);
     }
 
@@ -510,8 +799,7 @@ public class MindMapViewModel : ObservableObject
         var domainTopic = FindDomainTopic(SelectedTopic.Id);
         if (domainTopic == null) return;
 
-        _mindMapService.Demote(domainTopic.Id);
-        RebuildViewModel();
+        _mindMapService.History.Execute(new DemoteTopicCommand(_mindMapService, domainTopic.Id));
         SelectedTopic = FindViewModelByTopicId(domainTopic.Id);
     }
 
@@ -526,10 +814,13 @@ public class MindMapViewModel : ObservableObject
         if (domainTopic == null) return;
 
         var parent = domainTopic.Parent ?? domainTopic;
-        var clonedTopic = _mindMapService.CloneSubtree(domainTopic.Id, parent.Id);
+        var command = new CloneSubtreeCommand(_mindMapService, domainTopic.Id, parent.Id);
+        _mindMapService.History.Execute(command);
 
-        RebuildViewModel();
-        SelectedTopic = FindViewModelByTopicId(clonedTopic.Id);
+        if (command.CloneTopicId is { } cloneId)
+        {
+            SelectedTopic = FindViewModelByTopicId(cloneId);
+        }
     }
 
     /// <summary>
@@ -587,6 +878,32 @@ public class MindMapViewModel : ObservableObject
         topic.Rename(newContent);
     }
 
+    // ==================== Zoom ====================
+
+    /// <summary>
+    /// Zooms in by one <see cref="ZoomStep"/> multiplier, clamped to <see cref="MaxZoomLevel"/>.
+    /// </summary>
+    public void ZoomIn()
+    {
+        ZoomLevel = ZoomLevel * ZoomStep;
+    }
+
+    /// <summary>
+    /// Zooms out by one <see cref="ZoomStep"/> multiplier, clamped to <see cref="MinZoomLevel"/>.
+    /// </summary>
+    public void ZoomOut()
+    {
+        ZoomLevel = ZoomLevel / ZoomStep;
+    }
+
+    /// <summary>
+    /// Resets the zoom level to 100%.
+    /// </summary>
+    public void ResetZoom()
+    {
+        ZoomLevel = 1.0;
+    }
+
     // ==================== Layout ====================
 
     /// <summary>
@@ -614,6 +931,7 @@ public class MindMapViewModel : ObservableObject
     {
         var oldSelectedId = SelectedTopic?.Id;
         Root = MapTopic(_mindMapService.CurrentMindMap.Root);
+        RebuildExtraConnections();
         CalculateLayout(CanvasWidth, CanvasHeight);
 
         // Restore selection if possible
@@ -661,6 +979,24 @@ public class MindMapViewModel : ObservableObject
             foreach (var descendant in Flatten(child))
             {
                 yield return descendant;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds <see cref="ExtraConnections"/> from the domain connections, skipping
+    /// connections whose endpoint view models no longer exist.
+    /// </summary>
+    private void RebuildExtraConnections()
+    {
+        ExtraConnections.Clear();
+        foreach (var connection in _mindMapService.CurrentMindMap.Connections)
+        {
+            var from = FindViewModel(connection.FromTopicId.Value);
+            var to = FindViewModel(connection.ToTopicId.Value);
+            if (from != null && to != null)
+            {
+                ExtraConnections.Add(new ConnectionViewModel(connection, from, to));
             }
         }
     }

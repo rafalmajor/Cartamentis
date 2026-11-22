@@ -2,11 +2,15 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Cartamentis.Wpf.Views"
+        xmlns:app="clr-namespace:Cartamentis.Wpf"
         xmlns:viewModels="clr-namespace:Cartamentis.Application.ViewModels;assembly=Cartamentis.Application"
         Height="600" 
         Width="800" 
+        Icon="app.ico"
         WindowStartupLocation="CenterScreen"
-        Title="{Binding ElementName=MindMapControl, Path=DataContext.Title, StringFormat='Cartamentis - {0}', FallbackValue='Cartamentis - Mind Map'}">
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource WindowForegroundBrush}"
+        Title="{Binding WindowTitle, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue='Cartamentis - Mind Map'}">
     
     <!-- Input Bindings for keyboard shortcuts -->
     <Window.InputBindings>
@@ -56,6 +60,37 @@
         <!-- Select Root (Home) -->
         <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.SelectRootCommand}" 
                     Key="Home" />
+        
+        <!-- Undo (Ctrl+Z) -->
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.UndoCommand}"
+                    Key="Z"
+                    Modifiers="Control" />
+        
+        <!-- Redo (Ctrl+Y / Ctrl+Shift+Z) -->
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.RedoCommand}"
+                    Key="Y"
+                    Modifiers="Control" />
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.RedoCommand}"
+                    Key="Z"
+                    Modifiers="Control+Shift" />
+
+        <!-- Keyboard navigation (arrow keys) -->
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.NavigateUpCommand}"
+                    Key="Up" />
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.NavigateDownCommand}"
+                    Key="Down" />
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.NavigateLeftCommand}"
+                    Key="Left" />
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.NavigateRightCommand}"
+                    Key="Right" />
+
+        <!-- Zoom shortcuts -->
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.ZoomInCommand}"
+                    Key="OemPlus" Modifiers="Control" />
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.ZoomOutCommand}"
+                    Key="OemMinus" Modifiers="Control" />
+        <KeyBinding Command="{Binding ElementName=MindMapControl, Path=DataContext.ResetZoomCommand}"
+                    Key="D0" Modifiers="Control" />
     </Window.InputBindings>
     
     <Grid>
@@ -68,33 +103,87 @@
         <!-- File menu -->
         <Menu Grid.Row="0">
             <MenuItem Header="_File">
-                <MenuItem Header="_New" InputGestureText="Ctrl+N"
+                <MenuItem Header="_New" InputGestureText="{x:Static app:ShortcutCatalog.NewMapGesture}"
                           Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=NewMapCommand}" />
-                <MenuItem Header="_Open..." InputGestureText="Ctrl+O"
+                <MenuItem Header="_Open..." InputGestureText="{x:Static app:ShortcutCatalog.OpenMapGesture}"
                           Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=OpenMapCommand}" />
                 <Separator />
-                <MenuItem Header="_Save" InputGestureText="Ctrl+S"
+                <MenuItem Header="_Save" InputGestureText="{x:Static app:ShortcutCatalog.SaveMapGesture}"
                           Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=SaveMapCommand}" />
-                <MenuItem Header="Save _As..." InputGestureText="Ctrl+Shift+S"
+                <MenuItem Header="Save _As..." InputGestureText="{x:Static app:ShortcutCatalog.SaveAsMapGesture}"
                           Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=SaveAsMapCommand}" />
                 <Separator />
-                <MenuItem Header="E_xit" InputGestureText="Alt+F4"
+                <MenuItem Header="Export as _Markdown..."
+                          Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=ExportMarkdownCommand}" />
+                <MenuItem Header="Export as _Text..."
+                          Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=ExportTextCommand}" />
+                <Separator />
+                <MenuItem Header="E_xit" InputGestureText="{x:Static app:ShortcutCatalog.ExitGesture}"
                           Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=ExitCommand}" />
+            </MenuItem>
+            <MenuItem Header="_Edit">
+                <MenuItem Header="_Undo" InputGestureText="{x:Static app:ShortcutCatalog.UndoGesture}"
+                          Command="{Binding ElementName=MindMapControl, Path=DataContext.UndoCommand}" />
+                <MenuItem Header="_Redo" InputGestureText="{x:Static app:ShortcutCatalog.RedoGesture}"
+                          Command="{Binding ElementName=MindMapControl, Path=DataContext.RedoCommand}" />
+            </MenuItem>
+            <MenuItem Header="_View">
+                <MenuItem Header="Zoom _In" InputGestureText="{x:Static app:ShortcutCatalog.ZoomInGesture}"
+                          Command="{Binding ElementName=MindMapControl, Path=DataContext.ZoomInCommand}" />
+                <MenuItem Header="Zoom _Out" InputGestureText="{x:Static app:ShortcutCatalog.ZoomOutGesture}"
+                          Command="{Binding ElementName=MindMapControl, Path=DataContext.ZoomOutCommand}" />
+                <MenuItem Header="_Reset Zoom" InputGestureText="{x:Static app:ShortcutCatalog.ResetZoomGesture}"
+                          Command="{Binding ElementName=MindMapControl, Path=DataContext.ResetZoomCommand}" />
+                <Separator />
+                <MenuItem Header="_Theme">
+                    <MenuItem x:Name="ThemeLightItem" Header="_Light" Tag="Light" IsCheckable="True" Click="ThemeMenuItem_Click" />
+                    <MenuItem x:Name="ThemeDarkItem" Header="_Dark" Tag="Dark" IsCheckable="True" Click="ThemeMenuItem_Click" />
+                </MenuItem>
+                <MenuItem Header="_Font size">
+                    <MenuItem Header="_Larger"
+                              Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=FontLargerCommand}" />
+                    <MenuItem Header="_Smaller"
+                              Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=FontSmallerCommand}" />
+                    <MenuItem Header="_Reset"
+                              Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=FontResetCommand}" />
+                </MenuItem>
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="_Keyboard shortcuts" InputGestureText="{x:Static app:ShortcutCatalog.HelpGesture}"
+                          Command="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=HelpCommand}" />
             </MenuItem>
         </Menu>
 
         <!-- Map title bar -->
         <Border Grid.Row="1" Padding="8,4" BorderBrush="LightGray" BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Map:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="Gray" />
-                <TextBox MinWidth="300"
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Map:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="Gray" />
+                <TextBox Grid.Column="1" MinWidth="300"
                          FontWeight="Bold"
                          FontSize="14"
                          VerticalAlignment="Center"
                          BorderThickness="0"
                          Background="Transparent"
                          Text="{Binding ElementName=MindMapControl, Path=DataContext.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-            </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="-" Width="26" Margin="2,0"
+                            ToolTip="Zoom Out (Ctrl+-)"
+                            Command="{Binding ElementName=MindMapControl, Path=DataContext.ZoomOutCommand}" />
+                    <TextBlock VerticalAlignment="Center" MinWidth="44" TextAlignment="Center"
+                               Text="{Binding ElementName=MindMapControl, Path=DataContext.ZoomLevel, StringFormat=P0}" />
+                    <Button Content="+" Width="26" Margin="2,0"
+                            ToolTip="Zoom In (Ctrl++)"
+                            Command="{Binding ElementName=MindMapControl, Path=DataContext.ZoomInCommand}" />
+                    <Button Content="100%" Width="40" Margin="2,0"
+                            ToolTip="Reset Zoom (Ctrl+0)"
+                            Command="{Binding ElementName=MindMapControl, Path=DataContext.ResetZoomCommand}" />
+                </StackPanel>
+            </Grid>
         </Border>
 
         <local:MindMapView x:Name="MindMapControl" Grid.Row="2" />

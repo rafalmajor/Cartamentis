@@ -221,11 +221,16 @@ public sealed class JsonMindMapRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveAsync_InvalidPath_ThrowsMindMapPersistenceException()
+    public async Task SaveAsync_MissingDirectory_CreatesItAndSaves()
     {
+        // Needed for autosave files under AppData, where the directory may not exist yet.
         var mindMap = MindMap.Create("T", "Root");
-        var invalidPath = Path.Combine(_tempDir, "missing-dir", "map.json");
+        var path = Path.Combine(_tempDir, "missing-dir", "map.json");
 
-        await Assert.ThrowsAsync<MindMapPersistenceException>(() => _repository.SaveAsync(mindMap, invalidPath));
+        await _repository.SaveAsync(mindMap, path);
+
+        Assert.True(File.Exists(path));
+        var loaded = await _repository.LoadAsync(path);
+        Assert.Equal("T", loaded.Title);
     }
 }

@@ -17,6 +17,7 @@ public partial class MindMapView : UserControl
     private Point _dragStartPoint;
     private TopicViewModel? _draggedTopic;
     private bool _isDragging;
+    private bool _isConnectionDrag;
 
     public MindMapView()
     {
@@ -32,8 +33,9 @@ public partial class MindMapView : UserControl
             // Initial layout calculation
             CalculateAndApplyLayout(viewModel);
 
-            // Recalculate layout when canvas size changes
-            MindMapCanvas.SizeChanged += (s, args) =>
+            // Recalculate layout when the viewport size changes (not on zoom,
+            // so the LayoutTransform does not feed back into the layout)
+            ScrollViewer.SizeChanged += (s, args) =>
             {
                 CalculateAndApplyLayout(viewModel);
             };
@@ -42,8 +44,80 @@ public partial class MindMapView : UserControl
 
     private void CalculateAndApplyLayout(MindMapViewModel viewModel)
     {
-        // Calculate layout with current canvas dimensions
-        viewModel.CalculateLayout(MindMapCanvas.ActualWidth, MindMapCanvas.ActualHeight);
+        // Calculate layout with the current viewport dimensions
+        var width = ScrollViewer.ViewportWidth > 0 ? ScrollViewer.ViewportWidth : MindMapCanvas.Width;
+        var height = ScrollViewer.ViewportHeight > 0 ? ScrollViewer.ViewportHeight : MindMapCanvas.Height;
+        viewModel.CalculateLayout(width, height);
+    }
+
+    // ==================== Zoom and Pan ====================
+
+    private bool _isPanning;
+    private Point _panStartMousePosition;
+    private double _panStartHorizontalOffset;
+    private double _panStartVerticalOffset;
+
+    private void ScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        // Ctrl+wheel zooms around the cursor position; plain wheel scrolls normally
+        if (Keyboard.Modifiers == ModifierKeys.Control && DataContext is MindMapViewModel viewModel)
+        {
+            e.Handled = true;
+
+            var oldZoom = viewModel.ZoomLevel;
+            if (e.Delta > 0)
+            {
+                viewModel.ZoomIn();
+            }
+            else
+            {
+                viewModel.ZoomOut();
+            }
+
+            var newZoom = viewModel.ZoomLevel;
+            if (newZoom != oldZoom)
+            {
+                // Keep the content point under the cursor stable
+                var mouseInViewport = e.GetPosition(ScrollViewer);
+                var ratio = newZoom / oldZoom;
+                ScrollViewer.ScrollToHorizontalOffset((ScrollViewer.HorizontalOffset + mouseInViewport.X) * ratio - mouseInViewport.X);
+                ScrollViewer.ScrollToVerticalOffset((ScrollViewer.VerticalOffset + mouseInViewport.Y) * ratio - mouseInViewport.Y);
+            }
+        }
+    }
+
+    private void ScrollViewer_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        // Middle mouse button starts panning
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            _isPanning = true;
+            _panStartMousePosition = e.GetPosition(ScrollViewer);
+            _panStartHorizontalOffset = ScrollViewer.HorizontalOffset;
+            _panStartVerticalOffset = ScrollViewer.VerticalOffset;
+            ScrollViewer.CaptureMouse();
+            e.Handled = true;
+        }
+    }
+
+    private void ScrollViewer_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isPanning) return;
+
+        var current = e.GetPosition(ScrollViewer);
+        var delta = Point.Subtract(current, _panStartMousePosition);
+        ScrollViewer.ScrollToHorizontalOffset(_panStartHorizontalOffset - delta.X);
+        ScrollViewer.ScrollToVerticalOffset(_panStartVerticalOffset - delta.Y);
+    }
+
+    private void ScrollViewer_PreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle && _isPanning)
+        {
+            _isPanning = false;
+            ScrollViewer.ReleaseMouseCapture();
+            e.Handled = true;
+        }
     }
 
     // ==================== Drag and Drop ====================
@@ -86,7 +160,9 @@ public partial class MindMapView : UserControl
             distance > SystemParameters.MinimumVerticalDragDistance && !_isDragging)
         {
             _isDragging = true;
-            
+            // Ctrl+drag creates a cross-connection instead of moving the topic
+            _isConnectionDrag = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+
             if (DataContext is MindMapViewModel viewModel)
             {
                 viewModel.DraggedTopic = _draggedTopic;
@@ -111,6 +187,35 @@ public partial class MindMapView : UserControl
             // Update adorner position
             Canvas.SetLeft(DragAdorner, currentPosition.X - 60);
             Canvas.SetTop(DragAdorner, currentPosition.Y - 20);
+
+            UpdateDropIndicator(currentPosition);
+        }
+    }
+
+    /// <summary>
+    /// Shows the insertion indicator between siblings when hovering a sibling of the
+    /// dragged topic; hides it otherwise.
+    /// </summary>
+    private void UpdateDropIndicator(Point canvasPosition)
+    {
+        DropIndicator.Visibility = Visibility.Collapsed;
+
+        if (_isConnectionDrag) return; // connection drag has no sibling insertion indicator
+        if (DataContext is not MindMapViewModel viewModel || viewModel.DraggedTopic == null) return;
+
+        var hitTestResult = VisualTreeHelper.HitTest(MindMapCanvas, canvasPosition);
+        if (hitTestResult?.VisualHit is not Border border) return;
+
+        if (border.DataContext is TopicViewModel target && viewModel.CanDropBetween(target))
+        {
+            var borderTopLeft = border.TranslatePoint(new Point(0, 0), MindMapCanvas);
+
+            var insertBefore = canvasPosition.Y < borderTopLeft.Y + border.ActualHeight / 2;
+            DropIndicator.Width = border.ActualWidth;
+            Canvas.SetLeft(DropIndicator, borderTopLeft.X);
+            Canvas.SetTop(DropIndicator,
+                insertBefore ? borderTopLeft.Y - 2 : borderTopLeft.Y + border.ActualHeight - 1);
+            DropIndicator.Visibility = Visibility.Visible;
         }
     }
 
@@ -133,16 +238,34 @@ public partial class MindMapView : UserControl
             TopicViewModel? dropTarget = null;
             
             // Find the topic under the drop position
-            if (hitTestResult?.VisualHit is Border targetBorder)
+            Border? targetBorder = null;
+            if (hitTestResult?.VisualHit is Border hitBorder)
             {
-                dropTarget = targetBorder.DataContext as TopicViewModel;
+                targetBorder = hitBorder;
+                dropTarget = hitBorder.DataContext as TopicViewModel;
             }
-            
+
             if (DataContext is MindMapViewModel currentViewModel)
             {
-                if (dropTarget != null && currentViewModel.CanDrop(dropTarget))
+                if (_isConnectionDrag)
                 {
-                    currentViewModel.CompleteDrag(dropTarget);
+                    // Ctrl+drag onto another topic creates a cross-connection
+                    // (AddConnection ignores same-topic and duplicate pairs)
+                    if (dropTarget != null && _draggedTopic != null && dropTarget != _draggedTopic
+                        && currentViewModel.CanConnect(dropTarget))
+                    {
+                        currentViewModel.AddConnection(_draggedTopic, dropTarget);
+                    }
+                    else
+                    {
+                        currentViewModel.CancelDrag();
+                    }
+                }
+                else if (dropTarget != null && targetBorder != null && currentViewModel.CanDrop(dropTarget))
+                {
+                    var borderPos = dropPosition.Y - targetBorder.TranslatePoint(new Point(0, 0), MindMapCanvas).Y;
+                    var insertBefore = borderPos < targetBorder.ActualHeight / 2;
+                    currentViewModel.CompleteDrop(dropTarget, insertBefore);
                 }
                 else
                 {
@@ -150,8 +273,9 @@ public partial class MindMapView : UserControl
                 }
             }
 
-            // Hide drag adorner
+            // Hide drag adorner and drop indicator
             DragAdorner.Visibility = Visibility.Collapsed;
+            DropIndicator.Visibility = Visibility.Collapsed;
         }
 
         // Clean up
@@ -162,7 +286,8 @@ public partial class MindMapView : UserControl
 
         _draggedTopic = null;
         _isDragging = false;
-        
+        _isConnectionDrag = false;
+
         if (DataContext is MindMapViewModel viewModel)
         {
             viewModel.DraggedTopic = null;
@@ -232,6 +357,7 @@ public partial class MindMapView : UserControl
                 distance > SystemParameters.MinimumVerticalDragDistance && !_isDragging)
             {
                 _isDragging = true;
+                _isConnectionDrag = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
                 DragAdorner.Visibility = Visibility.Visible;
                 DragAdornerText.Text = _draggedTopic.Content;
                 Canvas.SetLeft(DragAdorner, currentPosition.X - 60);

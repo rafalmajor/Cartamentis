@@ -24,4 +24,15 @@ public interface IMindMapRepository
     /// </summary>
     /// <exception cref="MindMapPersistenceException">Thrown when the file exists but cannot be deleted.</exception>
     Task DeleteAsync(string filePath, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns whether a file exists at the specified path.
+    /// </summary>
+    Task<bool> ExistsAsync(string filePath, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the last write time (UTC) of the file, or <c>null</c> when the file does not exist.
+    /// Used to compare an autosave file against the main file (crash recovery).
+    /// </summary>
+    Task<DateTime?> GetLastWriteTimeUtcAsync(string filePath, CancellationToken cancellationToken = default);
 }

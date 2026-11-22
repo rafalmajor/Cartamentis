@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Cartamentis.Application.Persistence;
+using Cartamentis.Domain.Connections;
 using Cartamentis.Domain.MindMaps;
 using Cartamentis.Domain.Topics;
 
@@ -30,6 +31,11 @@ public sealed class JsonMindMapRepository : IMindMapRepository
 
         try
         {
+            var directory = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
             await File.WriteAllTextAsync(filePath, json, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -95,7 +101,8 @@ public sealed class JsonMindMapRepository : IMindMapRepository
             var shell = MindMap.Create("restore", "restore");
             var usedIds = new HashSet<Guid>();
             var root = BuildTopic(dto.Root, shell, usedIds);
-            return MindMap.Restore(new MindMapId(mapId), dto.Title, root);
+            var connections = BuildConnections(dto.Connections, filePath);
+            return MindMap.Restore(new MindMapId(mapId), dto.Title, root, connections);
         }
         catch (MindMapPersistenceException)
         {
@@ -126,6 +133,18 @@ public sealed class JsonMindMapRepository : IMindMapRepository
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(string filePath, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(File.Exists(filePath));
+    }
+
+    /// <inheritdoc />
+    public Task<DateTime?> GetLastWriteTimeUtcAsync(string filePath, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(File.Exists(filePath) ? File.GetLastWriteTimeUtc(filePath) : (DateTime?)null);
+    }
+
     private static Topic BuildTopic(TopicDto dto, MindMap host, HashSet<Guid> usedIds)
     {
         if (!Guid.TryParse(dto.Id, out var id))
@@ -149,12 +168,48 @@ public sealed class JsonMindMapRepository : IMindMapRepository
         return topic;
     }
 
+    private static IReadOnlyList<Connection> BuildConnections(List<ConnectionDto> dtos, string filePath)
+    {
+        var connections = new List<Connection>(dtos.Count);
+        var usedConnectionIds = new HashSet<Guid>();
+        foreach (var dto in dtos)
+        {
+            if (!Guid.TryParse(dto.Id, out var id))
+            {
+                throw new MindMapPersistenceException($"File '{filePath}' has a connection with an invalid id '{dto.Id}'.");
+            }
+            if (!usedConnectionIds.Add(id))
+            {
+                throw new MindMapPersistenceException($"File '{filePath}' has a duplicate connection id '{dto.Id}'.");
+            }
+            if (!Guid.TryParse(dto.FromTopicId, out var fromId))
+            {
+                throw new MindMapPersistenceException($"File '{filePath}' has a connection '{dto.Id}' with an invalid fromTopicId '{dto.FromTopicId}'.");
+            }
+            if (!Guid.TryParse(dto.ToTopicId, out var toId))
+            {
+                throw new MindMapPersistenceException($"File '{filePath}' has a connection '{dto.Id}' with an invalid toTopicId '{dto.ToTopicId}'.");
+            }
+            // Endpoint validation (topics exist, no self-loop, no duplicates) happens in MindMap.Restore.
+            connections.Add(Connection.Restore(new ConnectionId(id), new TopicId(fromId), new TopicId(toId)));
+        }
+        return connections;
+    }
+
     private static MindMapDto ToDto(MindMap mindMap) => new()
     {
         Version = CurrentVersion,
         Id = mindMap.Id.ToString(),
         Title = mindMap.Title,
-        Root = ToDto(mindMap.Root)
+        Root = ToDto(mindMap.Root),
+        Connections = mindMap.Connections.Select(ToDto).ToList()
+    };
+
+    private static ConnectionDto ToDto(Connection connection) => new()
+    {
+        Id = connection.Id.ToString(),
+        FromTopicId = connection.FromTopicId.ToString(),
+        ToTopicId = connection.ToTopicId.ToString()
     };
 
     private static TopicDto ToDto(Topic topic) => new()

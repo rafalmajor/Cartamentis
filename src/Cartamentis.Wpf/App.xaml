@@ -7,5 +7,21 @@
         <!-- Register converters globally -->
         <converters:AddOffsetConverter x:Key="AddOffsetConverter" />
         <converters:BooleanToFontWeightConverter x:Key="BooleanToFontWeightConverter" />
+
+        <!-- Theme-aware implicit styles (brushes come from the active theme dictionary) -->
+        <Style TargetType="Menu">
+            <Setter Property="Background" Value="{DynamicResource MenuBackgroundBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource MenuForegroundBrush}" />
+        </Style>
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource MenuForegroundBrush}" />
+        </Style>
+        <Style TargetType="ContextMenu">
+            <Setter Property="Background" Value="{DynamicResource MenuBackgroundBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource MenuForegroundBrush}" />
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource WindowForegroundBrush}" />
+        </Style>
     </Application.Resources>
 </Application>
