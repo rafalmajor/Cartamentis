@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Cartamentis app icon - logo concept 11E "Plaster + graf" (hex graph nodes on blue accent #2563EB).
+     Source of truth for app-icon.ico / app-icon-256.png. Transparent background, viewBox 0 0 120 120. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- connection lines -->
+  <g stroke="#64748B" stroke-width="3" stroke-linecap="round">
+    <line x1="60" y1="60" x2="87" y2="60"/>
+    <line x1="60" y1="60" x2="33" y2="60"/>
+    <line x1="60" y1="60" x2="73.5" y2="36.6"/>
+    <line x1="60" y1="60" x2="46.5" y2="36.6"/>
+    <line x1="60" y1="60" x2="73.5" y2="83.4"/>
+    <line x1="60" y1="60" x2="46.5" y2="83.4"/>
+  </g>
+  <!-- outer hexagon nodes (outline) -->
+  <g fill="none" stroke="#CBD5E1" stroke-width="3.5" stroke-linejoin="round">
+    <polygon points="87,49 77.5,54.5 77.5,65.5 87,71 96.5,65.5 96.5,54.5"/>
+    <polygon points="33,49 23.5,54.5 23.5,65.5 33,71 42.5,65.5 42.5,54.5"/>
+    <polygon points="73.5,25.6 64,31.1 64,42.1 73.5,47.6 83,42.1 83,31.1"/>
+    <polygon points="46.5,25.6 37,31.1 37,42.1 46.5,47.6 56,42.1 56,31.1"/>
+    <polygon points="73.5,72.4 64,77.9 64,88.9 73.5,94.4 83,88.9 83,77.9"/>
+    <polygon points="46.5,72.4 37,77.9 37,88.9 46.5,94.4 56,88.9 56,77.9"/>
+  </g>
+  <!-- blue dots at node centers -->
+  <g fill="#2563EB">
+    <circle cx="87" cy="60" r="5"/>
+    <circle cx="33" cy="60" r="5"/>
+    <circle cx="73.5" cy="36.6" r="5"/>
+    <circle cx="46.5" cy="36.6" r="5"/>
+    <circle cx="73.5" cy="83.4" r="5"/>
+    <circle cx="46.5" cy="83.4" r="5"/>
+  </g>
+  <!-- central hexagon -->
+  <polygon points="60,45 47,52.5 47,67.5 60,75 73,67.5 73,52.5" fill="#2563EB" stroke="#2563EB" stroke-width="3.5" stroke-linejoin="round"/>
+  <circle cx="60" cy="60" r="4.5" fill="#FFFFFF"/>
+</svg>

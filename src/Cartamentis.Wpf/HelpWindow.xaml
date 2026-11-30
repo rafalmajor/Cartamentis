@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Cartamentis - Keyboard shortcuts"
         Height="520" Width="540"
-        Icon="app.ico"
+        Icon="Assets/app-icon.ico"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource WindowForegroundBrush}">
