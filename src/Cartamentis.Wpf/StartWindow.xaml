@@ -14,7 +14,10 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" Text="Recent mind maps" FontSize="16" FontWeight="Bold" Margin="0,0,0,8" />
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+            <Image Source="Assets/app-icon-256.png" Width="32" Height="32" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock Text="Cartamentis — Recent mind maps" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+        </StackPanel>
 
         <ListBox x:Name="RecentListBox" Grid.Row="1"
                  MouseDoubleClick="RecentListBox_MouseDoubleClick" />
