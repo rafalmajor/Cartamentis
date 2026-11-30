@@ -1,35 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Cartamentis app icon - logo concept 11E "Plaster + graf" (hex graph nodes on blue accent #2563EB).
-     Source of truth for app-icon.ico / app-icon-256.png. Transparent background, viewBox 0 0 120 120. -->
+<!-- Cartamentis app icon - logo concept 11E "Plaster + graf", v3: glyph scaled x1.56 so its edges reach the 120x120 canvas edge (full bleed).
+     Source of truth for app-icon.ico / app-icon-256.png. Transparent background. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-  <!-- connection lines -->
-  <g stroke="#64748B" stroke-width="3" stroke-linecap="round">
-    <line x1="60" y1="60" x2="87" y2="60"/>
-    <line x1="60" y1="60" x2="33" y2="60"/>
-    <line x1="60" y1="60" x2="73.5" y2="36.6"/>
-    <line x1="60" y1="60" x2="46.5" y2="36.6"/>
-    <line x1="60" y1="60" x2="73.5" y2="83.4"/>
-    <line x1="60" y1="60" x2="46.5" y2="83.4"/>
+  <g stroke="#64748B" stroke-width="4.68" stroke-linecap="round">
+    <line x1="60" y1="60" x2="102.12" y2="60"/>
+    <line x1="60" y1="60" x2="17.88" y2="60"/>
+    <line x1="60" y1="60" x2="81.06" y2="23.5"/>
+    <line x1="60" y1="60" x2="38.94" y2="23.5"/>
+    <line x1="60" y1="60" x2="81.06" y2="96.5"/>
+    <line x1="60" y1="60" x2="38.94" y2="96.5"/>
   </g>
-  <!-- outer hexagon nodes (outline) -->
-  <g fill="none" stroke="#CBD5E1" stroke-width="3.5" stroke-linejoin="round">
-    <polygon points="87,49 77.5,54.5 77.5,65.5 87,71 96.5,65.5 96.5,54.5"/>
-    <polygon points="33,49 23.5,54.5 23.5,65.5 33,71 42.5,65.5 42.5,54.5"/>
-    <polygon points="73.5,25.6 64,31.1 64,42.1 73.5,47.6 83,42.1 83,31.1"/>
-    <polygon points="46.5,25.6 37,31.1 37,42.1 46.5,47.6 56,42.1 56,31.1"/>
-    <polygon points="73.5,72.4 64,77.9 64,88.9 73.5,94.4 83,88.9 83,77.9"/>
-    <polygon points="46.5,72.4 37,77.9 37,88.9 46.5,94.4 56,88.9 56,77.9"/>
+  <g fill="none" stroke="#CBD5E1" stroke-width="5.46" stroke-linejoin="round">
+    <polygon points="119.28,60 110.7,72.91 93.54,72.91 84.96,60 93.54,47.09 110.7,47.09"/>
+    <polygon points="35.04,60 26.46,72.91 9.3,72.91 0.72,60 9.3,47.09 26.46,47.09"/>
+    <polygon points="98.22,23.5 89.64,36.4 72.48,36.4 63.9,23.5 72.48,10.59 89.64,10.59"/>
+    <polygon points="56.1,23.5 47.52,36.4 30.36,36.4 21.78,23.5 30.36,10.59 47.52,10.59"/>
+    <polygon points="98.22,96.5 89.64,109.41 72.48,109.41 63.9,96.5 72.48,83.6 89.64,83.6"/>
+    <polygon points="56.1,96.5 47.52,109.41 30.36,109.41 21.78,96.5 30.36,83.6 47.52,83.6"/>
   </g>
-  <!-- blue dots at node centers -->
   <g fill="#2563EB">
-    <circle cx="87" cy="60" r="5"/>
-    <circle cx="33" cy="60" r="5"/>
-    <circle cx="73.5" cy="36.6" r="5"/>
-    <circle cx="46.5" cy="36.6" r="5"/>
-    <circle cx="73.5" cy="83.4" r="5"/>
-    <circle cx="46.5" cy="83.4" r="5"/>
+    <circle cx="102.12" cy="60" r="7.8"/>
+    <circle cx="17.88" cy="60" r="7.8"/>
+    <circle cx="81.06" cy="23.5" r="7.8"/>
+    <circle cx="38.94" cy="23.5" r="7.8"/>
+    <circle cx="81.06" cy="96.5" r="7.8"/>
+    <circle cx="38.94" cy="96.5" r="7.8"/>
   </g>
-  <!-- central hexagon -->
-  <polygon points="60,45 47,52.5 47,67.5 60,75 73,67.5 73,52.5" fill="#2563EB" stroke="#2563EB" stroke-width="3.5" stroke-linejoin="round"/>
-  <circle cx="60" cy="60" r="4.5" fill="#FFFFFF"/>
+  <polygon points="60,36.6 39.72,48.3 39.72,71.7 60,83.4 80.28,71.7 80.28,48.3" fill="#2563EB" stroke="#2563EB" stroke-width="5.46" stroke-linejoin="round"/>
+  <circle cx="60" cy="60" r="7.02" fill="#FFFFFF"/>
 </svg>
